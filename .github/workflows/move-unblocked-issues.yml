@@ -3,89 +3,99 @@ name: Move unblocked issues to Todo
 on:
   issues:
     types: [closed]
+  workflow_dispatch:
 
 permissions:
-  issues: read
+  issues: write
 
 concurrency:
   group: move-unblocked-issues
   cancel-in-progress: false
 
 jobs:
-  update-project-status:
+  update-issue-status:
     runs-on: ubuntu-latest
     steps:
       - name: Move eligible issues to Todo
         uses: actions/github-script@v7
-        env:
-          PROJECTS_TOKEN: ${{ secrets.PROJECTS_TOKEN }}
         with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
-            const { getOctokit } = require("@actions/github");
-            const projectsToken = process.env.PROJECTS_TOKEN;
-            if (!projectsToken) {
-              throw new Error(
-                "The PROJECTS_TOKEN repository secret is required to read and update GitHub Projects v2."
-              );
+            const { owner, repo } = context.repo;
+
+            async function graphql(query, variables = {}) {
+              const response = await github.request("POST /graphql", { query, variables });
+              if (response.data.errors?.length) {
+                throw new Error(response.data.errors.map((error) => error.message).join("; "));
+              }
+              return response.data.data;
             }
 
-            const projectApi = getOctokit(projectsToken);
-            const { owner, repo } = context.repo;
-            const closedIssueNumber = context.payload.issue.number;
+            async function findTodoStatus() {
+              const query = `
+                query($owner: String!, $repo: String!, $after: String) {
+                  repository(owner: $owner, name: $repo) {
+                    issues(first: 100, states: OPEN, after: $after) {
+                      nodes {
+                        id
+                        status { id name }
+                      }
+                      pageInfo { endCursor hasNextPage }
+                    }
+                  }
+                }
+              `;
+              let after;
+              do {
+                const result = await graphql(query, { owner, repo, after });
+                const connection = result.repository.issues;
+                const todoIssue = connection.nodes.find((issue) => issue.status?.name === "Todo");
+                if (todoIssue) {
+                  return { issueId: todoIssue.id, statusId: todoIssue.status.id };
+                }
+                after = connection.pageInfo.endCursor;
+                if (!connection.pageInfo.hasNextPage) {
+                  break;
+                }
+              } while (after);
+              throw new Error("Could not find an open issue with the native Todo status.");
+            }
 
+            async function setIssueStatus(issueId, statusId) {
+              const result = await graphql(
+                `mutation($issueId: ID!, $statusId: ID!) {
+                  setIssueStatus(input: { issueId: $issueId, statusId: $statusId }) {
+                    issue { id number status { id name } }
+                  }
+                }`,
+                { issueId, statusId }
+              );
+              return result.setIssueStatus.issue;
+            }
+
+            if (context.eventName === "workflow_dispatch") {
+              const todoIssue = await findTodoStatus();
+              const issue = await setIssueStatus(todoIssue.issueId, todoIssue.statusId);
+              core.info(`Native issue status read/write verified with GITHUB_TOKEN on issue #${issue.number}.`);
+              return;
+            }
+
+            const closedIssueNumber = context.payload.issue.number;
             const blockingIssues = await github.paginate(
               "GET /repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocking",
               { owner, repo, issue_number: closedIssueNumber, per_page: 100 }
             );
-
-            const projectItemsQuery = `
-              query($owner: String!, $repo: String!, $number: Int!) {
-                repository(owner: $owner, name: $repo) {
-                  issue(number: $number) {
-                    projectItems(first: 100) {
-                      nodes {
-                        id
-                        project {
-                          id
-                          fields(first: 100) {
-                            nodes {
-                              ... on ProjectV2SingleSelectField {
-                                id
-                                name
-                                options { id name }
-                              }
-                            }
-                            pageInfo { hasNextPage }
-                          }
-                        }
-                        fieldValueByName(name: "Status") {
-                          ... on ProjectV2ItemFieldSingleSelectValue {
-                            name
-                          }
-                        }
-                      }
-                      pageInfo { hasNextPage }
-                    }
-                  }
-                }
-              }
-            `;
-
-            const updateStatusMutation = `
-              mutation($projectId: ID!, $itemId: ID!, $fieldId: ID!, $optionId: String!) {
-                updateProjectV2ItemFieldValue(input: {
-                  projectId: $projectId
-                  itemId: $itemId
-                  fieldId: $fieldId
-                  value: { singleSelectOptionId: $optionId }
-                }) {
-                  projectV2Item { id }
-                }
-              }
-            `;
+            let todoStatusId;
 
             for (const candidate of blockingIssues) {
-              if (candidate.state !== "open" || candidate.assignees.length > 0) {
+              if (candidate.pull_request || candidate.state !== "open") {
+                continue;
+              }
+
+              const ownerAssigned = candidate.assignees.some(
+                (assignee) => assignee.login.toLowerCase() === owner.toLowerCase()
+              );
+              if (candidate.assignees.length > 0 && !ownerAssigned) {
                 continue;
               }
 
@@ -105,37 +115,49 @@ jobs:
                 continue;
               }
 
-              const result = await projectApi.graphql(projectItemsQuery, {
-                owner,
-                repo,
-                number: candidate.number
-              });
-              const projectItems = result.repository.issue.projectItems;
-              if (projectItems.pageInfo.hasNextPage) {
-                throw new Error(`Issue #${candidate.number} has more than 100 project items.`);
+              const statusResult = await graphql(
+                `query($owner: String!, $repo: String!, $number: Int!) {
+                  repository(owner: $owner, name: $repo) {
+                    issue(number: $number) {
+                      id
+                      number
+                      status { id name }
+                    }
+                  }
+                }`,
+                { owner, repo, number: candidate.number }
+              );
+              const issue = statusResult.repository.issue;
+              if (!issue.status) {
+                throw new Error(`Issue #${candidate.number} has no native status.`);
               }
 
-              for (const item of projectItems.nodes) {
-                if (item.fieldValueByName?.name !== "Backlog") {
-                  continue;
+              if (issue.status.name === "Backlog") {
+                if (!todoStatusId) {
+                  todoStatusId = (await findTodoStatus()).statusId;
                 }
+                await setIssueStatus(issue.id, todoStatusId);
+                core.info(`Moved issue #${candidate.number} from Backlog to Todo.`);
+              }
 
-                const fields = item.project.fields;
-                if (fields.pageInfo.hasNextPage) {
-                  throw new Error(`Project ${item.project.id} has more than 100 fields.`);
+              if (ownerAssigned) {
+                const marker = `<!-- unblocked-by: #${closedIssueNumber} -->`;
+                const comments = await github.paginate(
+                  "GET /repos/{owner}/{repo}/issues/{issue_number}/comments",
+                  { owner, repo, issue_number: candidate.number, per_page: 100 }
+                );
+                const alreadyNotified = comments.some(
+                  (comment) =>
+                    comment.user.login === "github-actions[bot]" && comment.body.includes(marker)
+                );
+                if (!alreadyNotified) {
+                  await github.rest.issues.createComment({
+                    owner,
+                    repo,
+                    issue_number: candidate.number,
+                    body: `All blocking issues are closed. @${owner}, please review this issue and confirm the next step.\n\n${marker}`
+                  });
+                  core.info(`Notified @${owner} that issue #${candidate.number} is unblocked.`);
                 }
-                const statusField = fields.nodes.find((field) => field.name === "Status");
-                const todoOption = statusField?.options.find((option) => option.name === "Todo");
-                if (!statusField || !todoOption) {
-                  throw new Error(`Project ${item.project.id} is missing the Status field or Todo option.`);
-                }
-
-                await projectApi.graphql(updateStatusMutation, {
-                  projectId: item.project.id,
-                  itemId: item.id,
-                  fieldId: statusField.id,
-                  optionId: todoOption.id
-                });
-                core.info(`Moved issue #${candidate.number} to Todo in project ${item.project.id}.`);
               }
             }
