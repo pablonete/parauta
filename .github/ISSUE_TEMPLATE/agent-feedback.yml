@@ -1,0 +1,42 @@
+name: Agent feedback
+description: Report repository, CI, deployment, or agent-workflow improvements
+title: "[Agent feedback]: "
+labels:
+  - agent-feedback
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form for improvements that belong outside the current implementation scope.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps or context
+      description: Describe what you were doing and the problem or opportunity you found.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Suggested improvement
+      description: Describe the change that would prevent or improve this situation.
+    validations:
+      required: true
+  - type: dropdown
+    id: viewport
+    attributes:
+      label: Viewport
+      description: Where did this feedback apply?
+      options:
+        - Phone
+        - Tablet
+        - Both phone and tablet
+        - Not applicable
+        - Unknown
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Add relevant logs or references without publishing secrets or private infrastructure details.
