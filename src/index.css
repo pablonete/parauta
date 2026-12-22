@@ -1,0 +1,41 @@
+:root {
+  font-family:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  margin: 0;
+}
+
+.app-shell {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+  box-sizing: border-box;
+  background: #f6f8fa;
+}
+
+.welcome-card {
+  width: 100%;
+  max-width: 560px;
+  box-sizing: border-box;
+  padding: 40px;
+  border: 1px solid #d0d7de;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 8px 24px rgba(140, 149, 159, 0.2);
+}
+
+.welcome-title {
+  margin: 0 0 8px;
+}
+
+.welcome-description {
+  display: block;
+  margin: 0 0 24px;
+  color: #59636e;
+}
