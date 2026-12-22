@@ -44,6 +44,7 @@ Merging needs only passing required checks and an agent review. A human review i
 
 - An issue is **ready** when its status is `Todo` and **nobody is assigned**. Issues assigned to someone (for example the owner's manual steps) are never picked up by agents, even in `Todo`.
 - `Backlog` holds issues that are blocked or not yet refined. When an issue's last `blocked by` issue closes, move it from `Backlog` to `Todo`.
+- When the last `blocked by` issue of an issue **assigned to the owner** closes, also comment on that issue mentioning the repository owner, saying it's unblocked and what they need to do. Post this ping from the unblock workflow (`github-actions[bot]`), not with the owner's token: GitHub doesn't notify people about their own comments.
 - Respect dependencies: don't start an issue while any of its `blocked by` issues are still open.
 - Epics (issues with sub-issues) are never implemented directly.
 - One issue, one PR, one agent. When you start, open a draft PR that says `Fixes #<issue>` right away: GitHub moves the issue to `In progress`, which is how everyone (including other agents) knows it's taken. Mark the PR ready for review when it is, which moves the issue to `In review`.
