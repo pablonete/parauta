@@ -1,0 +1,61 @@
+name: Bug report
+description: Report a problem in Parauta
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Please keep reports free of private or sensitive information.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Describe the actions that led to the problem.
+      placeholder: |
+        1. Open ...
+        2. Tap ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+      description: What should have happened?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual result
+      description: What happened instead?
+    validations:
+      required: true
+  - type: dropdown
+    id: viewport
+    attributes:
+      label: Viewport
+      description: Where did you reproduce the problem?
+      options:
+        - Phone
+        - Tablet
+        - Both phone and tablet
+        - Unknown
+    validations:
+      required: true
+  - type: dropdown
+    id: orientation
+    attributes:
+      label: Orientation
+      options:
+        - Portrait
+        - Landscape
+        - Both portrait and landscape
+        - Unknown
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Add screenshots, browser details, or other relevant context.
