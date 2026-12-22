@@ -1,0 +1,141 @@
+name: Move unblocked issues to Todo
+
+on:
+  issues:
+    types: [closed]
+
+permissions:
+  issues: read
+
+concurrency:
+  group: move-unblocked-issues
+  cancel-in-progress: false
+
+jobs:
+  update-project-status:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Move eligible issues to Todo
+        uses: actions/github-script@v7
+        env:
+          PROJECTS_TOKEN: ${{ secrets.PROJECTS_TOKEN }}
+        with:
+          script: |
+            const { getOctokit } = require("@actions/github");
+            const projectsToken = process.env.PROJECTS_TOKEN;
+            if (!projectsToken) {
+              throw new Error(
+                "The PROJECTS_TOKEN repository secret is required to read and update GitHub Projects v2."
+              );
+            }
+
+            const projectApi = getOctokit(projectsToken);
+            const { owner, repo } = context.repo;
+            const closedIssueNumber = context.payload.issue.number;
+
+            const blockingIssues = await github.paginate(
+              "GET /repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocking",
+              { owner, repo, issue_number: closedIssueNumber, per_page: 100 }
+            );
+
+            const projectItemsQuery = `
+              query($owner: String!, $repo: String!, $number: Int!) {
+                repository(owner: $owner, name: $repo) {
+                  issue(number: $number) {
+                    projectItems(first: 100) {
+                      nodes {
+                        id
+                        project {
+                          id
+                          fields(first: 100) {
+                            nodes {
+                              ... on ProjectV2SingleSelectField {
+                                id
+                                name
+                                options { id name }
+                              }
+                            }
+                            pageInfo { hasNextPage }
+                          }
+                        }
+                        fieldValueByName(name: "Status") {
+                          ... on ProjectV2ItemFieldSingleSelectValue {
+                            name
+                          }
+                        }
+                      }
+                      pageInfo { hasNextPage }
+                    }
+                  }
+                }
+              }
+            `;
+
+            const updateStatusMutation = `
+              mutation($projectId: ID!, $itemId: ID!, $fieldId: ID!, $optionId: String!) {
+                updateProjectV2ItemFieldValue(input: {
+                  projectId: $projectId
+                  itemId: $itemId
+                  fieldId: $fieldId
+                  value: { singleSelectOptionId: $optionId }
+                }) {
+                  projectV2Item { id }
+                }
+              }
+            `;
+
+            for (const candidate of blockingIssues) {
+              if (candidate.state !== "open" || candidate.assignees.length > 0) {
+                continue;
+              }
+
+              const { data: subIssues } = await github.request(
+                "GET /repos/{owner}/{repo}/issues/{issue_number}/sub_issues",
+                { owner, repo, issue_number: candidate.number, per_page: 1 }
+              );
+              if (subIssues.length > 0) {
+                continue;
+              }
+
+              const blockers = await github.paginate(
+                "GET /repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocked_by",
+                { owner, repo, issue_number: candidate.number, per_page: 100 }
+              );
+              if (blockers.length === 0 || blockers.some((blocker) => blocker.state !== "closed")) {
+                continue;
+              }
+
+              const result = await projectApi.graphql(projectItemsQuery, {
+                owner,
+                repo,
+                number: candidate.number
+              });
+              const projectItems = result.repository.issue.projectItems;
+              if (projectItems.pageInfo.hasNextPage) {
+                throw new Error(`Issue #${candidate.number} has more than 100 project items.`);
+              }
+
+              for (const item of projectItems.nodes) {
+                if (item.fieldValueByName?.name !== "Backlog") {
+                  continue;
+                }
+
+                const fields = item.project.fields;
+                if (fields.pageInfo.hasNextPage) {
+                  throw new Error(`Project ${item.project.id} has more than 100 fields.`);
+                }
+                const statusField = fields.nodes.find((field) => field.name === "Status");
+                const todoOption = statusField?.options.find((option) => option.name === "Todo");
+                if (!statusField || !todoOption) {
+                  throw new Error(`Project ${item.project.id} is missing the Status field or Todo option.`);
+                }
+
+                await projectApi.graphql(updateStatusMutation, {
+                  projectId: item.project.id,
+                  itemId: item.id,
+                  fieldId: statusField.id,
+                  optionId: todoOption.id
+                });
+                core.info(`Moved issue #${candidate.number} to Todo in project ${item.project.id}.`);
+              }
+            }
