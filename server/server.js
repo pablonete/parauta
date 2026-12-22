@@ -21,8 +21,17 @@ export function createServer() {
     }
 
     try {
-      const requestedPath = request.url === '/' ? '/index.html' : request.url
-      const file = await readFile(path.join(distDirectory, requestedPath))
+      const requestedPath = request.url === '/' ? 'index.html' : request.url.slice(1)
+      const filePath = path.resolve(distDirectory, requestedPath)
+      if (
+        filePath !== distDirectory &&
+        !filePath.startsWith(`${distDirectory}${path.sep}`)
+      ) {
+        response.writeHead(404)
+        response.end('Not found')
+        return
+      }
+      const file = await readFile(filePath)
       const contentTypes = {
         '.html': 'text/html; charset=utf-8',
         '.js': 'text/javascript; charset=utf-8',
