@@ -16,6 +16,15 @@ export interface Notebook {
   issueCount: number | null
 }
 
+export interface Page {
+  number: number
+  title: string
+  state: string
+  labels: { name: string; color: string | null }[]
+  assignee: { login: string; avatarUrl: string | null } | null
+  updatedAt: string
+}
+
 type State =
   | { status: 'loading' }
   | { status: 'locked'; message: string }
@@ -55,9 +64,11 @@ async function errorMessage(response: Response) {
   return `Request failed (${response.status})`
 }
 
-async function loadNotebooks(signal: AbortSignal): Promise<State> {
+type Loaded<T> = Exclude<State, { status: 'ready' }> | { status: 'ready'; data: T }
+
+async function loadJson<T>(path: string, signal: AbortSignal): Promise<Loaded<T>> {
   const token = readStoredToken()
-  const response = await fetch('/api/notebooks', {
+  const response = await fetch(path, {
     signal,
     headers: token ? { authorization: `Bearer ${token}` } : undefined,
   })
@@ -79,7 +90,7 @@ async function loadNotebooks(signal: AbortSignal): Promise<State> {
     throw new Error('GitHub rate limit reached. Try again in a few minutes.')
   }
   if (!response.ok) throw new Error(await errorMessage(response))
-  return { status: 'ready', notebooks: (await response.json()) as Notebook[] }
+  return { status: 'ready', data: (await response.json()) as T }
 }
 
 async function lookupNotebook(id: string): Promise<Notebook> {
@@ -170,15 +181,13 @@ function AccessTokenForm({ message, onSubmit }: { message: string; onSubmit: (to
   )
 }
 
-export default function App() {
-  const [state, setState] = useState<State>({ status: 'loading' })
+function useApi<T>(path: string) {
+  const [state, setState] = useState<Loaded<T>>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
-  const [hiddenIds, setHiddenIds] = useState(readHidden)
-  const [added, setAdded] = useState(readAdded)
 
   useEffect(() => {
     const controller = new AbortController()
-    loadNotebooks(controller.signal)
+    loadJson<T>(path, controller.signal)
       .then(setState)
       .catch((error: unknown) => {
         if (controller.signal.aborted) return
@@ -193,12 +202,101 @@ export default function App() {
         })
       })
     return () => controller.abort()
-  }, [attempt])
+  }, [path, attempt])
 
   const reload = useCallback(() => {
     setState({ status: 'loading' })
     setAttempt((value) => value + 1)
   }, [])
+
+  return { state, reload }
+}
+
+function pageIsNewer(a: Page, b: Page) {
+  return Date.parse(b.updatedAt) - Date.parse(a.updatedAt)
+}
+
+function NotebookView({ notebook, onBack }: { notebook: Notebook; onBack: () => void }) {
+  const { state, reload } = useApi<Page[]>(`/api/notebooks/${notebook.id}/issues`)
+  const pages =
+    state.status === 'ready'
+      ? state.data.filter((issue) => issue.state === 'open').sort(pageIsNewer)
+      : []
+  return (
+    <section aria-labelledby="pages-heading" className="notebook-section">
+      <Button onClick={onBack}>← Notebooks</Button>
+      <Heading as="h2" id="pages-heading" className="notebook-heading page-heading">
+        {notebook.name}
+      </Heading>
+      <div role="status" className="notebook-status">
+        {state.status === 'loading' && 'Loading pages…'}
+        {state.status === 'ready' && pages.length === 0 && 'No open pages in this notebook.'}
+      </div>
+      {state.status === 'locked' && (
+        <div className="notebook-status">
+          <p role="alert">{state.message}</p>
+          <Button onClick={onBack}>Back to notebooks</Button>
+        </div>
+      )}
+      {state.status === 'error' && (
+        <div className="notebook-status">
+          <p role="alert">Could not load pages: {state.message}</p>
+          <Button onClick={reload}>Try again</Button>
+        </div>
+      )}
+      {pages.length > 0 && (
+        <ul className="notebook-list" role="list">
+          {pages.map((page) => (
+            <li key={page.number} className="notebook-card page-card">
+              <Text as="p" className="notebook-meta page-number">#{page.number}</Text>
+              <Heading as="h3" className="notebook-name">{page.title}</Heading>
+              {page.labels.length > 0 && (
+                <ul className="label-list" role="list" aria-label="Labels">
+                  {page.labels.map((label) => (
+                    <li
+                      key={label.name}
+                      className="label-chip"
+                      style={label.color ? { borderColor: `#${label.color}` } : undefined}
+                    >
+                      {label.name}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {page.assignee && (
+                <p className="page-assignee">
+                  {page.assignee.avatarUrl ? (
+                    <img
+                      className="avatar"
+                      src={page.assignee.avatarUrl}
+                      alt=""
+                      width={20}
+                      height={20}
+                    />
+                  ) : (
+                    <span className="avatar avatar-initial" aria-hidden="true">
+                      {page.assignee.login.charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                  <span>
+                    <span className="visually-hidden">Assigned to </span>
+                    {page.assignee.login}
+                  </span>
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+export default function App() {
+  const [opened, setOpened] = useState<Notebook | null>(null)
+  const { state, reload } = useApi<Notebook[]>('/api/notebooks')
+  const [hiddenIds, setHiddenIds] = useState(readHidden)
+  const [added, setAdded] = useState(readAdded)
 
   const hide = (id: string) => {
     const next = [...hiddenIds, id]
@@ -218,7 +316,7 @@ export default function App() {
   }
   const { shown, hidden } =
     state.status === 'ready'
-      ? visibleNotebooks(state.notebooks, added, hiddenIds)
+      ? visibleNotebooks(state.data, added, hiddenIds)
       : { shown: [], hidden: [] }
 
   return (
@@ -227,6 +325,9 @@ export default function App() {
         <Heading as="h1" className="home-title">Parauta</Heading>
         <Text as="p" className="home-subtitle">A notebook for every GitHub issue.</Text>
       </header>
+      {opened ? (
+        <NotebookView notebook={opened} onBack={() => setOpened(null)} />
+      ) : (
       <section aria-labelledby="notebooks-heading" className="notebook-section">
         <Heading as="h2" id="notebooks-heading" className="notebook-heading">Notebooks</Heading>
         {state.status !== 'locked' && readStoredToken() && (
@@ -262,7 +363,11 @@ export default function App() {
           <ul className="notebook-list" role="list">
             {shown.map((notebook) => (
               <li key={notebook.id} className="notebook-card">
-                <Heading as="h3" className="notebook-name">{notebook.name}</Heading>
+                <Heading as="h3" className="notebook-name">
+                  <button type="button" className="notebook-open" onClick={() => setOpened(notebook)}>
+                    {notebook.name}
+                  </button>
+                </Heading>
                 {notebook.description && (
                   <Text as="p" className="notebook-description">{notebook.description}</Text>
                 )}
@@ -295,6 +400,7 @@ export default function App() {
         )}
         {state.status === 'ready' && <AddNotebookForm onAdd={addNotebook} />}
       </section>
+      )}
     </main>
   )
 }

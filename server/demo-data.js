@@ -9,6 +9,9 @@ export const demoNotebooks = [
         number: 1,
         title: 'Plant the tomatoes',
         state: 'open',
+        labels: [{ name: 'planting', color: '2da44e' }],
+        assignee: { login: 'demo-gardener', avatarUrl: null },
+        updatedAt: '2026-05-02T09:00:00Z',
         body: 'Move the seedlings outside once the nights stay above 10 °C.',
         comments: [
           { id: 1, author: 'demo-gardener', body: 'Seedlings look strong this week.' },
@@ -16,9 +19,25 @@ export const demoNotebooks = [
         ],
       },
       {
+        number: 3,
+        title: 'Order compost for the beds',
+        state: 'open',
+        labels: [
+          { name: 'shopping', color: 'bf8700' },
+          { name: 'spring', color: '8250df' },
+        ],
+        assignee: null,
+        updatedAt: '2026-05-04T09:00:00Z',
+        body: 'Two bags should cover the raised beds.',
+        comments: [],
+      },
+      {
         number: 2,
         title: 'Fix the watering schedule',
         state: 'closed',
+        labels: [],
+        assignee: null,
+        updatedAt: '2026-04-20T09:00:00Z',
         body: 'Water in the early morning, twice a week.',
         comments: [],
       },
@@ -33,6 +52,9 @@ export const demoNotebooks = [
         number: 1,
         title: 'Sketch the coastal route',
         state: 'open',
+        labels: [{ name: 'route', color: '0969da' }],
+        assignee: { login: 'demo-traveller', avatarUrl: null },
+        updatedAt: '2026-05-01T09:00:00Z',
         body: 'Draw the route and mark viewpoints along the way.',
         comments: [{ id: 1, author: 'demo-traveller', body: 'Added two beaches to visit.' }],
       },
@@ -64,6 +86,12 @@ export function resolveDemoNotebookRequest(segments) {
     return {
       status: 200,
       body: { ...notebook, issues: notebook.issues.map(({ comments: _comments, ...issue }) => issue) },
+    }
+  }
+  if (rest[0] === 'issues' && rest.length === 1) {
+    return {
+      status: 200,
+      body: notebook.issues.map(({ comments: _comments, ...issue }) => issue),
     }
   }
   if (rest[0] === 'issues' && rest.length === 2) {

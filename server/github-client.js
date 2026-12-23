@@ -171,7 +171,7 @@ export function createGitHubClient({
     },
     async listIssues(owner, repo, { state = 'open' } = {}) {
       const issues = await requestAll(
-        `${repoPath(owner, repo)}/issues?state=${encodeURIComponent(state)}&per_page=${PAGE_SIZE}`,
+        `${repoPath(owner, repo)}/issues?state=${encodeURIComponent(state)}&sort=updated&direction=desc&per_page=${PAGE_SIZE}`,
       )
       // The issues endpoint also returns pull requests.
       return issues.filter((issue) => !issue.pull_request).map(toIssue)
@@ -255,6 +255,12 @@ function toIssue(issue) {
     state: issue.state,
     author: issue.user?.login ?? null,
     commentCount: issue.comments,
+    labels: (issue.labels ?? [])
+      .map((label) => (typeof label === 'string' ? { name: label, color: null } : label))
+      .map((label) => ({ name: label.name, color: label.color ?? null })),
+    assignee: issue.assignee
+      ? { login: issue.assignee.login, avatarUrl: issue.assignee.avatar_url ?? null }
+      : null,
     url: issue.html_url,
     createdAt: issue.created_at,
     updatedAt: issue.updated_at,

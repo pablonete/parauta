@@ -137,7 +137,7 @@ test('lists the GitHub repositories as notebooks outside demo mode', async () =>
       { id: 'o/a', name: 'o/a', description: null, issueCount: null },
     ])
     assert.equal(
-      await rawRequest(base, { path: '/api/notebooks/o/a/issues', headers: { authorization: 'Bearer k' } }),
+      await rawRequest(base, { path: '/api/notebooks/o/a/issues/1', headers: { authorization: 'Bearer k' } }),
       501,
     )
     assert.equal(
@@ -160,6 +160,37 @@ test('looks up a single repository as a notebook outside demo mode', async () =>
     const found = await fetch(`${base}/api/notebooks/o/a`, { headers })
     assert.deepEqual(await found.json(), { id: 'o/a', name: 'o/a', description: 'A', issueCount: null })
     assert.equal((await fetch(`${base}/api/notebooks/o/b`, { headers })).status, 404)
+  })
+})
+
+test('serves the open issues of a notebook with labels and assignee outside demo mode', async () => {
+  const { calls, fetchImpl } = fakeGitHub({
+    'GET /repos/o/a/issues': [
+      {
+        number: 4,
+        title: 'Page',
+        state: 'open',
+        labels: [{ name: 'bug', color: 'd73a4a' }],
+        assignee: { login: 'u', avatar_url: 'https://example.com/u.png' },
+        updated_at: '2026-01-02T00:00:00Z',
+      },
+    ],
+  })
+  const options = { tokenProvider: async () => 't', fetchImpl, demo: false, accessToken: 'k' }
+  await withServer(options, async (base) => {
+    assert.equal(await rawRequest(base, { path: '/api/notebooks/o/a/issues' }), 401)
+    const response = await fetch(`${base}/api/notebooks/o/a/issues`, {
+      headers: { authorization: 'Bearer k' },
+    })
+    const issues = await response.json()
+    assert.deepEqual(issues[0].labels, [{ name: 'bug', color: 'd73a4a' }])
+    assert.deepEqual(issues[0].assignee, {
+      login: 'u',
+      avatarUrl: 'https://example.com/u.png',
+    })
+    const query = new URL(calls[0].url).searchParams
+    assert.equal(query.get('sort'), 'updated')
+    assert.equal(query.get('direction'), 'desc')
   })
 })
 
