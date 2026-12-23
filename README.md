@@ -2,9 +2,9 @@
 
 Parauta is a notebook for GitHub issues, made for phones and tablets. Each repository is a notebook and each issue is a page.
 
-**Works today:** browse notebooks, recently updated issues and issue pages with their comments, in a demo with synthetic data or against your own GitHub account when self-hosted.
+**Works today:** browse notebooks, recently updated issues and issue pages, in a demo with synthetic data or against your own GitHub account when self-hosted.
 
-**Planned:** giving feedback with typed comments, drawings and in-place annotations, plus multi-user sign-in. Follow the open issues below for what is coming.
+**Planned:** reading issue comments, giving feedback with typed comments, drawings and in-place annotations, plus multi-user sign-in. Follow the open issues below for what is coming.
 
 **Project stage:** early development. The app and its workflows are being built in public.
 
@@ -121,7 +121,8 @@ The public sample instance runs in demo mode as a Cloudflare Worker with static 
 
 </details>
 
-## Release image
+<details>
+<summary>Release image</summary>
 
 Every commit on `main` that passes CI is published as a container image to `ghcr.io/pablonete/parauta` by the `Publish release image` workflow (`Dockerfile`), tagged `sha-<full commit sha>` and `latest`. A self-hosted server pulls it on a schedule and restarts when the digest changes:
 
@@ -133,6 +134,8 @@ docker run -d --init --name parauta -p 127.0.0.1:4173:4173 \
 ```
 
 The image listens on `0.0.0.0:4173` inside the container (`HOST`, `PORT`) and has a Docker health check on `/api/health`. Outside demo mode the server needs a GitHub token: set `GH_TOKEN` (or `GITHUB_TOKEN`) in the container environment, since the image has no `gh` CLI to sign in with. Posting images in comments runs `gh issue comment --attach`, so it also needs a derived image that installs `gh`; everything else works without it. To update, pull and recreate the container (`docker rm -f` then `docker run`); `docker restart` keeps running the old image. To roll back, run an earlier `sha-` tag. `latest` only ever moves forward to a newer commit. Set the package visibility to public in GitHub's package settings for anonymous pulls.
+
+</details>
 
 <details>
 <summary>Verification, visual tests and review screenshots</summary>
