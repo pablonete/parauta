@@ -78,6 +78,8 @@ A PR can merge only when:
 
 A reviewing agent must check phone and tablet behaviour, not only desktop.
 
+Before merging a PR while other PRs are about to merge ahead of it, the coordinator dispatches `CI stacked` (`gh workflow run ci-stacked.yml -f pr=<n> -f ahead=<a,b,...>`, in merge order). It runs `verify` on main plus the PRs ahead plus this one. If it fails while the regular `verify` passed, the cause may be a conflict among the PRs ahead, with main, or with this PR, or a flaky test: check the log, merge the PRs ahead first, rebase, and re-run. It is advisory, not a required check, because required status checks can't take dynamic inputs.
+
 Workflows that create or update pull requests with `GITHUB_TOKEN` must explicitly dispatch required CI; GitHub does not trigger most workflows from events caused by that token.
 
 ## 7. Deployment
