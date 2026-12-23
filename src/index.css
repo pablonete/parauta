@@ -11,31 +11,64 @@ body {
 
 .app-shell {
   min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 32px;
+  padding: 24px 16px;
   box-sizing: border-box;
   background: #f6f8fa;
 }
 
-.welcome-card {
+.home-header,
+.notebook-section {
   width: 100%;
-  max-width: 560px;
-  box-sizing: border-box;
-  padding: 40px;
+  max-width: 960px;
+  margin: 0 auto;
+}
+
+.home-title,
+.notebook-heading {
+  margin: 0 0 8px;
+}
+
+.home-subtitle {
+  display: block;
+  margin: 0 0 24px;
+  color: #59636e;
+}
+
+.notebook-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 16px;
+}
+
+.notebook-card {
+  padding: 16px;
   border: 1px solid #d0d7de;
   border-radius: 12px;
   background: #ffffff;
   box-shadow: 0 8px 24px rgba(140, 149, 159, 0.2);
 }
 
-.welcome-title {
-  margin: 0 0 8px;
+.notebook-name {
+  margin: 0 0 4px;
+  font-size: 18px;
 }
 
-.welcome-description {
+.notebook-description {
   display: block;
-  margin: 0 0 24px;
+  margin: 0 0 12px;
+  color: #59636e;
+}
+
+.notebook-meta {
+  display: block;
+  margin: 0;
+  font-size: 14px;
+  color: #59636e;
+}
+
+.notebook-status {
   color: #59636e;
 }
