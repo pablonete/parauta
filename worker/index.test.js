@@ -13,7 +13,7 @@ test('worker serves demo mode, health and synthetic notebooks', async () => {
   expect(issue.comments.length).toBeGreaterThan(0)
   const recent = await (await get('/api/recent-issues')).json()
   expect(recent.length).toBeGreaterThan(0)
-  expect(recent.length).toBeLessThanOrEqual(5)
+  expect(recent.length).toBeLessThanOrEqual(30)
   expect(recent[0]).toMatchObject({ notebookId: expect.any(String), title: expect.any(String) })
   expect((await get('/api/notebooks/demo/nope')).status).toBe(404)
   expect((await get('/api/notebooks', { method: 'POST' })).status).toBe(405)

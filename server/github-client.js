@@ -170,10 +170,10 @@ export function createGitHubClient({
       return toRepository(repository)
     },
     // Open issues updated most recently across the repositories the token sees.
-    async listRecentIssues(limit = 5) {
+    async listRecentIssues(limit = 30) {
       const result = await request(
         'GET',
-        `/issues?filter=all&state=open&sort=updated&direction=desc&per_page=${PAGE_SIZE}`,
+        `/issues?filter=all&state=open&sort=updated&direction=desc&pulls=false&per_page=${PAGE_SIZE}`,
       )
       if (!Array.isArray(result.data)) {
         throw new GitHubApiError(502, 'GitHub API returned an invalid response')

@@ -73,8 +73,13 @@ body {
   color: #59636e;
 }
 
+.notebook-section + .notebook-section {
+  margin-top: 32px;
+}
+
 .notebook-meta {
   display: block;
+  overflow-wrap: anywhere;
   margin: 0;
   font-size: 14px;
   color: #59636e;

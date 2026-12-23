@@ -66,6 +66,33 @@ describe('App', () => {
     expect(screen.getByText(/Alpha #7/)).toBeInTheDocument()
   })
 
+  it('leaves hidden notebooks out of the recently updated issues', async () => {
+    localStorage.setItem('parauta.hidden', JSON.stringify(['Demo/Hidden']))
+    const issue = (notebookId: string, number: number) => ({
+      notebookId,
+      notebookName: notebookId,
+      number,
+      title: `Issue ${number}`,
+      updatedAt: '2026-03-12T09:00:00Z',
+    })
+    const recentIssues = [
+      issue('demo/hidden', 1),
+      ...[2, 3, 4, 5, 6, 7].map((n) => issue('demo/a', n)),
+    ]
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => ({
+        ok: true,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => (url === '/api/recent-issues' ? recentIssues : []),
+      })),
+    )
+    renderApp()
+    expect(await screen.findByRole('heading', { name: 'Issue 6' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Issue 1' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Issue 7' })).not.toBeInTheDocument()
+  })
+
   it('still shows notebooks when recent issues fail to load', async () => {
     vi.stubGlobal(
       'fetch',

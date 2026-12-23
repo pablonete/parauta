@@ -29,10 +29,17 @@ test('long notebook names do not overflow the page', async ({ page }) => {
       json: [{ id: `demo/${name}`, name, description: name, issueCount: 1 }],
     }),
   )
+  await page.route('**/api/recent-issues', (route) =>
+    route.fulfill({
+      json: [
+        { notebookId: `demo/${name}`, notebookName: `demo/${name}`, number: 1, title: name, updatedAt: '2026-03-12T09:00:00Z' },
+      ],
+    }),
+  )
   await page.goto('/')
-  await expect(page.getByRole('heading', { name })).toBeVisible()
+  await expect(page.getByRole('heading', { name }).first()).toBeVisible()
   const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth > window.innerWidth,
+    () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
   )
   expect(overflow).toBe(false)
 })
