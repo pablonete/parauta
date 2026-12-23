@@ -232,6 +232,35 @@ describe('hiding and adding notebooks', () => {
     { id: 'demo/b', name: 'Beta', description: null, issueCount: 1 },
   ]
 
+  it('opens a page with a context header and navigates with the dropdowns', async () => {
+    const issues = [
+      { number: 7, title: 'Water the plants', state: 'open', body: 'Every morning.', labels: [{ name: 'care', color: '2da44e' }], assignee: { login: 'sam', avatarUrl: null }, updatedAt: '2026-03-12T09:00:00Z' },
+      { number: 8, title: 'Buy seeds', state: 'open', body: '', labels: [], assignee: null, updatedAt: '2026-03-10T09:00:00Z' },
+    ]
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => ({
+      ok: true,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: async () => (url === '/api/notebooks' ? listed : url.endsWith('/issues') ? issues : []),
+    })))
+    renderApp()
+    await userEvent.click(await screen.findByRole('button', { name: 'Alpha' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Water the plants' }))
+
+    expect(screen.getByRole('heading', { name: 'Water the plants' })).toBeInTheDocument()
+    expect(screen.getByText('#7')).toBeInTheDocument()
+    expect(screen.getByText('Every morning.')).toBeInTheDocument()
+    expect(screen.getByText('care')).toBeInTheDocument()
+    expect(screen.getByText('sam')).toBeInTheDocument()
+    expect(screen.getByLabelText('Repository')).toHaveValue('demo/a')
+
+    await userEvent.selectOptions(screen.getByLabelText('Issue'), '8')
+    expect(screen.getByRole('heading', { name: 'Buy seeds' })).toBeInTheDocument()
+    expect(screen.getByText('No description.')).toBeInTheDocument()
+
+    await userEvent.selectOptions(screen.getByLabelText('Repository'), 'demo/b')
+    expect(await screen.findByRole('heading', { name: 'Beta' })).toBeInTheDocument()
+  })
+
   it('hides a notebook, remembers it and can show it again', async () => {
     mockFetch({ ok: true, json: async () => listed })
     renderApp()

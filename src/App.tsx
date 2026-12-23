@@ -20,6 +20,7 @@ export interface Page {
   number: number
   title: string
   state: string
+  body?: string
   labels: { name: string; color: string | null }[]
   assignee: { login: string; avatarUrl: string | null } | null
   updatedAt: string
@@ -229,12 +230,132 @@ function pageIsNewer(a: Page, b: Page) {
   return Date.parse(b.updatedAt) - Date.parse(a.updatedAt)
 }
 
-function NotebookView({ notebook, onBack }: { notebook: Notebook; onBack: () => void }) {
+function PageMeta({ page }: { page: Page }) {
+  return (
+    <>
+      {page.labels.length > 0 && (
+        <ul className="label-list" role="list" aria-label="Labels">
+          {page.labels.map((label) => (
+            <li
+              key={label.name}
+              className="label-chip"
+              style={label.color ? { borderColor: `#${label.color}` } : undefined}
+            >
+              {label.name}
+            </li>
+          ))}
+        </ul>
+      )}
+      {page.assignee && (
+        <p className="page-assignee">
+          {page.assignee.avatarUrl ? (
+            <img className="avatar" src={page.assignee.avatarUrl} alt="" width={20} height={20} />
+          ) : (
+            <span className="avatar avatar-initial" aria-hidden="true">
+              {page.assignee.login.charAt(0).toUpperCase()}
+            </span>
+          )}
+          <span>
+            <span className="visually-hidden">Assigned to </span>
+            {page.assignee.login}
+          </span>
+        </p>
+      )}
+    </>
+  )
+}
+
+function PageView({
+  notebook,
+  notebooks,
+  page,
+  pages,
+  onOpenNotebook,
+  onOpenPage,
+  onBack,
+}: {
+  notebook: Notebook
+  notebooks: Notebook[]
+  page: Page
+  pages: Page[]
+  onOpenNotebook: (id: string) => void
+  onOpenPage: (number: number) => void
+  onBack: () => void
+}) {
+  const repos = notebooks.some((item) => item.id === notebook.id) ? notebooks : [notebook, ...notebooks]
+  const issues = pages.some((item) => item.number === page.number) ? pages : [page, ...pages]
+  return (
+    <article aria-label={`Page #${page.number}`} className="notebook-section">
+      <header className="page-header">
+        <Button onClick={onBack}>← Pages</Button>
+        <div className="page-nav">
+          <select
+            aria-label="Repository"
+            className="page-select"
+            value={notebook.id}
+            onChange={(event) => onOpenNotebook(event.target.value)}
+          >
+            {repos.map((item) => (
+              <option key={item.id} value={item.id}>{item.name}</option>
+            ))}
+          </select>
+          <select
+            aria-label="Issue"
+            className="page-select"
+            value={page.number}
+            onChange={(event) => onOpenPage(Number(event.target.value))}
+          >
+            {issues.map((item) => (
+              <option key={item.number} value={item.number}>#{item.number} {item.title}</option>
+            ))}
+          </select>
+        </div>
+        <Text as="p" className="notebook-meta page-number">#{page.number}</Text>
+        <Heading as="h2" className="page-heading">{page.title}</Heading>
+        <PageMeta page={page} />
+      </header>
+      <div className="page-body">{page.body?.trim() ? page.body : 'No description.'}</div>
+    </article>
+  )
+}
+
+function NotebookView({
+  notebook,
+  notebooks,
+  pageNumber,
+  onOpenNotebook,
+  onOpenPage,
+  onBack,
+}: {
+  notebook: Notebook
+  notebooks: Notebook[]
+  pageNumber: number | null
+  onOpenNotebook: (id: string) => void
+  onOpenPage: (number: number | null) => void
+  onBack: () => void
+}) {
   const { state, reload } = useApi<Page[]>(`/api/notebooks/${notebook.id}/issues`)
   const pages =
     state.status === 'ready'
       ? state.data.filter((issue) => issue.state === 'open').sort(pageIsNewer)
       : []
+  const current =
+    pageNumber === null || state.status !== 'ready'
+      ? null
+      : (state.data.find((issue) => issue.number === pageNumber) ?? null)
+  if (current) {
+    return (
+      <PageView
+        notebook={notebook}
+        notebooks={notebooks}
+        page={current}
+        pages={pages}
+        onOpenNotebook={onOpenNotebook}
+        onOpenPage={onOpenPage}
+        onBack={() => onOpenPage(null)}
+      />
+    )
+  }
   return (
     <section aria-labelledby="pages-heading" className="notebook-section">
       <Button onClick={onBack}>← Notebooks</Button>
@@ -262,41 +383,12 @@ function NotebookView({ notebook, onBack }: { notebook: Notebook; onBack: () => 
           {pages.map((page) => (
             <li key={page.number} className="notebook-card page-card">
               <Text as="p" className="notebook-meta page-number">#{page.number}</Text>
-              <Heading as="h3" className="notebook-name">{page.title}</Heading>
-              {page.labels.length > 0 && (
-                <ul className="label-list" role="list" aria-label="Labels">
-                  {page.labels.map((label) => (
-                    <li
-                      key={label.name}
-                      className="label-chip"
-                      style={label.color ? { borderColor: `#${label.color}` } : undefined}
-                    >
-                      {label.name}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {page.assignee && (
-                <p className="page-assignee">
-                  {page.assignee.avatarUrl ? (
-                    <img
-                      className="avatar"
-                      src={page.assignee.avatarUrl}
-                      alt=""
-                      width={20}
-                      height={20}
-                    />
-                  ) : (
-                    <span className="avatar avatar-initial" aria-hidden="true">
-                      {page.assignee.login.charAt(0).toUpperCase()}
-                    </span>
-                  )}
-                  <span>
-                    <span className="visually-hidden">Assigned to </span>
-                    {page.assignee.login}
-                  </span>
-                </p>
-              )}
+              <Heading as="h3" className="notebook-name">
+                <button type="button" className="notebook-open" onClick={() => onOpenPage(page.number)}>
+                  {page.title}
+                </button>
+              </Heading>
+              <PageMeta page={page} />
             </li>
           ))}
         </ul>
@@ -307,6 +399,7 @@ function NotebookView({ notebook, onBack }: { notebook: Notebook; onBack: () => 
 
 export default function App() {
   const [opened, setOpened] = useState<Notebook | null>(null)
+  const [pageNumber, setPageNumber] = useState<number | null>(null)
   // Extra: when the recent issues can't load, the notebooks still show.
   const { state: recentState, reload: reloadRecent } = useApi<RecentIssue[]>('/api/recent-issues')
   const { state, reload: reloadNotebooks } = useApi<Notebook[]>('/api/notebooks')
@@ -358,7 +451,24 @@ export default function App() {
         <Text as="p" className="home-subtitle">A notebook for every GitHub issue.</Text>
       </header>
       {opened ? (
-        <NotebookView notebook={opened} onBack={() => setOpened(null)} />
+        <NotebookView
+          key={opened.id}
+          notebook={opened}
+          notebooks={shown}
+          pageNumber={pageNumber}
+          onOpenNotebook={(id) => {
+            const next = shown.find((item) => item.id === id)
+            if (next) {
+              setOpened(next)
+              setPageNumber(null)
+            }
+          }}
+          onOpenPage={setPageNumber}
+          onBack={() => {
+            setOpened(null)
+            setPageNumber(null)
+          }}
+        />
       ) : (
       <>
       {recentShown.length > 0 && (

@@ -71,3 +71,44 @@ test('opens a notebook and shows its pages', async ({ page }) => {
   )
   expect(overflow).toBe(false)
 })
+
+test('opens a page and switches issue and repository from the header', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+  await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
+  await expect(page.getByRole('heading', { name: 'Plant the tomatoes' })).toBeVisible()
+  await expect(page.getByText('Move the seedlings outside')).toBeVisible()
+  await expect(page.getByText('demo-gardener')).toBeVisible()
+  await page.getByLabel('Issue').selectOption('3')
+  await expect(page.getByRole('heading', { name: 'Order compost for the beds' })).toBeVisible()
+  await page.getByLabel('Repository').selectOption('demo/trip-planner')
+  await expect(page.getByRole('heading', { name: 'Sketch the coastal route' })).toBeVisible()
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth,
+  )
+  expect(overflow).toBe(false)
+})
+
+test('long repository and issue names do not overflow the page view', async ({ page }) => {
+  const name = 'x'.repeat(60)
+  const id = `demo/${name}`
+  await page.route('**/api/notebooks', (route) =>
+    route.fulfill({ json: [{ id, name: id, description: null, issueCount: 1 }] }),
+  )
+  await page.route('**/api/recent-issues', (route) => route.fulfill({ json: [] }))
+  await page.route(`**/api/notebooks/${id}/issues`, (route) =>
+    route.fulfill({
+      json: [
+        { number: 1, title: name, state: 'open', body: name, labels: [{ name, color: null }], assignee: { login: name, avatarUrl: null }, updatedAt: '2026-03-12T09:00:00Z' },
+      ],
+    }),
+  )
+  await page.goto('/')
+  await page.getByRole('button', { name: id, exact: true }).click()
+  await page.getByRole('button', { name }).click()
+  await expect(page.getByLabel('Issue')).toBeVisible()
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+  )
+  expect(overflow).toBe(false)
+})

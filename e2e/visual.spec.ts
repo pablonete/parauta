@@ -14,3 +14,11 @@ test('notebook view', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Plant the tomatoes' })).toBeVisible()
   await expect(page).toHaveScreenshot('notebook-view.png', { fullPage: true })
 })
+
+test('page view', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+  await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
+  await expect(page.getByLabel('Issue')).toBeVisible()
+  await expect(page).toHaveScreenshot('page-view.png', { fullPage: true })
+})
