@@ -11,7 +11,7 @@ import {
   MAX_ATTACHMENTS_REQUEST_BYTES,
   parseAttachments,
 } from './attachments.js'
-import { resolveDemoNotebookRequest } from './demo-data.js'
+import { listRecentIssues, resolveDemoNotebookRequest } from './demo-data.js'
 import {
   createGitHubClient,
   GitHubApiError,
@@ -285,6 +285,24 @@ export function createServer({
     }
 
     const pathname = request.url.split('?')[0]
+    if (pathname === '/api/recent-issues' && request.method === 'GET') {
+      if (demo) {
+        sendJson(response, 200, listRecentIssues())
+        return
+      }
+      const rejection = checkApiRequest(request, allowedHosts)
+      if (rejection) {
+        sendJson(response, rejection.status, { error: rejection.error })
+        return
+      }
+      const denied = checkAccess(request, accessToken)
+      if (denied) {
+        sendJson(response, denied.status, { error: denied.error })
+        return
+      }
+      await respondWithGitHub(response, async () => github.listRecentIssues())
+      return
+    }
     if (
       request.method === 'GET' &&
       (pathname === '/api/notebooks' || pathname.startsWith('/api/notebooks/'))

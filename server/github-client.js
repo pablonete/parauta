@@ -169,6 +169,26 @@ export function createGitHubClient({
       }
       return toRepository(repository)
     },
+    // Open issues updated most recently across the repositories the token sees.
+    async listRecentIssues(limit = 30) {
+      const result = await request(
+        'GET',
+        `/issues?filter=all&state=open&sort=updated&direction=desc&pulls=false&per_page=${PAGE_SIZE}`,
+      )
+      if (!Array.isArray(result.data)) {
+        throw new GitHubApiError(502, 'GitHub API returned an invalid response')
+      }
+      return result.data
+        .filter((issue) => !issue.pull_request && issue.repository?.full_name)
+        .slice(0, limit)
+        .map((issue) => ({
+          notebookId: issue.repository.full_name,
+          notebookName: issue.repository.full_name,
+          number: issue.number,
+          title: issue.title,
+          updatedAt: issue.updated_at,
+        }))
+    },
     async listIssues(owner, repo, { state = 'open' } = {}) {
       const issues = await requestAll(
         `${repoPath(owner, repo)}/issues?state=${encodeURIComponent(state)}&sort=updated&direction=desc&per_page=${PAGE_SIZE}`,

@@ -43,6 +43,74 @@ describe('App', () => {
     expect(screen.getByText('1 page')).toBeInTheDocument()
   })
 
+  it('lists the recently updated issues', async () => {
+    const fetchMock = vi.fn(async (url: string) => ({
+      ok: true,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: async () =>
+        url === '/api/recent-issues'
+          ? [
+              {
+                notebookId: 'demo/a',
+                notebookName: 'Alpha',
+                number: 7,
+                title: 'Water the plants',
+                updatedAt: '2026-03-12T09:00:00Z',
+              },
+            ]
+          : [],
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    renderApp()
+    expect(await screen.findByRole('heading', { name: 'Water the plants' })).toBeInTheDocument()
+    expect(screen.getByText(/Alpha #7/)).toBeInTheDocument()
+  })
+
+  it('leaves hidden notebooks out of the recently updated issues', async () => {
+    localStorage.setItem('parauta.hidden', JSON.stringify(['Demo/Hidden']))
+    const issue = (notebookId: string, number: number) => ({
+      notebookId,
+      notebookName: notebookId,
+      number,
+      title: `Issue ${number}`,
+      updatedAt: '2026-03-12T09:00:00Z',
+    })
+    const recentIssues = [
+      issue('demo/hidden', 1),
+      ...[2, 3, 4, 5, 6, 7].map((n) => issue('demo/a', n)),
+    ]
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => ({
+        ok: true,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => (url === '/api/recent-issues' ? recentIssues : []),
+      })),
+    )
+    renderApp()
+    expect(await screen.findByRole('heading', { name: 'Issue 6' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Issue 1' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Issue 7' })).not.toBeInTheDocument()
+  })
+
+  it('still shows notebooks when recent issues fail to load', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url === '/api/recent-issues'
+          ? Promise.reject(new Error('boom'))
+          : {
+              ok: true,
+              headers: new Headers({ 'content-type': 'application/json' }),
+              json: async () => [{ id: 'o/a', name: 'Alpha', description: null, issueCount: null }],
+            },
+      ),
+    )
+    renderApp()
+    expect(await screen.findByRole('heading', { name: 'Alpha' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Recently updated' })).not.toBeInTheDocument()
+  })
+
   it('shows an empty state', async () => {
     mockFetch({ ok: true, json: async () => [] })
     renderApp()
@@ -104,7 +172,7 @@ describe('App', () => {
     expect(screen.queryByLabelText('Access token')).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Forget access token' }))
     expect(localStorage.getItem('parauta.access')).toBeNull()
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(4)
   })
 
   it('explains rate limits', async () => {
@@ -114,36 +182,35 @@ describe('App', () => {
   })
 
   it('opens a notebook and shows its open issues as pages, newest first', async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce({
-        ok: true,
-        headers: new Headers({ 'content-type': 'application/json' }),
-        json: async () => [{ id: 'demo/a', name: 'Alpha', description: null, issueCount: 3 }],
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        headers: new Headers({ 'content-type': 'application/json' }),
-        json: async () => [
-            { number: 1, title: 'Older', state: 'open', labels: [], assignee: null, updatedAt: '2026-01-01T00:00:00Z' },
-            {
-              number: 2,
-              title: 'Newer',
-              state: 'open',
-              labels: [{ name: 'bug', color: 'd73a4a' }],
-              assignee: { login: 'sam', avatarUrl: null },
-              updatedAt: '2026-02-01T00:00:00Z',
-            },
-            { number: 3, title: 'Done', state: 'closed', labels: [], assignee: null, updatedAt: '2026-03-01T00:00:00Z' },
-        ]
-      })
+    const jsonHeaders = new Headers({ 'content-type': 'application/json' })
+    const answers: Record<string, unknown> = {
+      '/api/recent-issues': [],
+      '/api/notebooks': [{ id: 'demo/a', name: 'Alpha', description: null, issueCount: 3 }],
+      '/api/notebooks/demo/a/issues': [
+        { number: 1, title: 'Older', state: 'open', labels: [], assignee: null, updatedAt: '2026-01-01T00:00:00Z' },
+        {
+          number: 2,
+          title: 'Newer',
+          state: 'open',
+          labels: [{ name: 'bug', color: 'd73a4a' }],
+          assignee: { login: 'sam', avatarUrl: null },
+          updatedAt: '2026-02-01T00:00:00Z',
+        },
+        { number: 3, title: 'Done', state: 'closed', labels: [], assignee: null, updatedAt: '2026-03-01T00:00:00Z' },
+      ],
+    }
+    const fetchMock = vi.fn(async (url: string) => ({
+      ok: true,
+      headers: jsonHeaders,
+      json: async () => answers[url],
+    }))
     vi.stubGlobal('fetch', fetchMock)
     renderApp()
     await userEvent.click(await screen.findByRole('button', { name: 'Alpha' }))
 
     const titles = (await screen.findAllByRole('heading', { level: 3 })).map((item) => item.textContent)
     expect(titles).toEqual(['Newer', 'Older'])
-    expect(fetchMock.mock.calls[1][0]).toBe('/api/notebooks/demo/a/issues')
+    expect(fetchMock).toHaveBeenCalledWith('/api/notebooks/demo/a/issues', expect.anything())
     expect(screen.getByText('#2')).toBeInTheDocument()
     expect(screen.getByText('bug')).toBeInTheDocument()
     expect(screen.getByText('sam')).toBeInTheDocument()
@@ -202,7 +269,7 @@ describe('hiding and adding notebooks', () => {
     await userEvent.type(input, 'not a url')
     await userEvent.click(screen.getByRole('button', { name: 'Add' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Paste a GitHub repository URL')
-    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
 
     fetchMock.mockResolvedValue({ ok: false, status: 404, headers: new Headers() })
     await userEvent.clear(input)
