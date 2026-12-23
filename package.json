@@ -10,7 +10,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:server": "vitest run server/server.test.js",
-    "test:scripts": "vitest run .github/scripts/scan-secrets.test.js",
+    "test:scripts": "vitest run .github/scripts/scan-secrets.test.js .github/scripts/health-check.test.js",
     "test:e2e": "playwright test",
     "test:visual": "playwright test e2e/visual.spec.ts",
     "test:visual:update": "playwright test e2e/visual.spec.ts --update-snapshots",
