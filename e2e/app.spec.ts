@@ -71,3 +71,20 @@ test('opens a notebook and shows its pages', async ({ page }) => {
   )
   expect(overflow).toBe(false)
 })
+
+test('opens a page and switches issue and repository from the header', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+  await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
+  await expect(page.getByRole('heading', { name: 'Plant the tomatoes' })).toBeVisible()
+  await expect(page.getByText('Move the seedlings outside')).toBeVisible()
+  await expect(page.getByText('demo-gardener')).toBeVisible()
+  await page.getByLabel('Issue').selectOption('3')
+  await expect(page.getByRole('heading', { name: 'Order compost for the beds' })).toBeVisible()
+  await page.getByLabel('Repository').selectOption('demo/trip-planner')
+  await expect(page.getByRole('heading', { name: 'Sketch the coastal route' })).toBeVisible()
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth,
+  )
+  expect(overflow).toBe(false)
+})
