@@ -137,9 +137,29 @@ test('lists the GitHub repositories as notebooks outside demo mode', async () =>
       { id: 'o/a', name: 'o/a', description: null, issueCount: null },
     ])
     assert.equal(
-      await rawRequest(base, { path: '/api/notebooks/o/a', headers: { authorization: 'Bearer k' } }),
+      await rawRequest(base, { path: '/api/notebooks/o/a/issues', headers: { authorization: 'Bearer k' } }),
       501,
     )
+    assert.equal(
+      await rawRequest(base, { path: '/api/notebooks/../a', headers: { authorization: 'Bearer k' } }),
+      400,
+    )
+  })
+})
+
+test('looks up a single repository as a notebook outside demo mode', async () => {
+  const { calls, fetchImpl } = fakeGitHub({
+    'GET /repos/o/a': { full_name: 'o/a', description: 'A' },
+    'GET /repos/o/b': { full_name: 'o/b', has_issues: false },
+  })
+  const options = { tokenProvider: async () => 't', fetchImpl, demo: false, accessToken: 'k' }
+  await withServer(options, async (base) => {
+    const headers = { authorization: 'Bearer k' }
+    assert.equal(await rawRequest(base, { path: '/api/notebooks/o/a' }), 401)
+    assert.equal(calls.length, 0)
+    const found = await fetch(`${base}/api/notebooks/o/a`, { headers })
+    assert.deepEqual(await found.json(), { id: 'o/a', name: 'o/a', description: 'A', issueCount: null })
+    assert.equal((await fetch(`${base}/api/notebooks/o/b`, { headers })).status, 404)
   })
 })
 

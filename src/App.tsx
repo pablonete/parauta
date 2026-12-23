@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Button, Heading, Text } from '@primer/react'
+import {
+  parseRepositoryReference,
+  readAdded,
+  readHidden,
+  visibleNotebooks,
+  writeAdded,
+  writeHidden,
+} from './notebook-prefs'
 
 export interface Notebook {
   id: string
@@ -74,6 +82,69 @@ async function loadNotebooks(signal: AbortSignal): Promise<State> {
   return { status: 'ready', notebooks: (await response.json()) as Notebook[] }
 }
 
+async function lookupNotebook(id: string): Promise<Notebook> {
+  const token = readStoredToken()
+  const response = await fetch(`/api/notebooks/${id}`, {
+    headers: token ? { authorization: `Bearer ${token}` } : undefined,
+  })
+  if (response.status === 404) throw new Error('That repository was not found or has no issues.')
+  if (response.status === 401) throw new Error('The access token was not accepted.')
+  if (response.status === 429) throw new Error('GitHub rate limit reached. Try again in a few minutes.')
+  if (!response.ok) throw new Error(await errorMessage(response))
+  const body = (await response.json()) as Partial<Notebook>
+  return {
+    id,
+    name: body.name ?? id,
+    description: body.description ?? null,
+    issueCount: Array.isArray((body as { issues?: unknown }).issues)
+      ? (body as { issues: unknown[] }).issues.length
+      : (body.issueCount ?? null),
+  }
+}
+
+function AddNotebookForm({ onAdd }: { onAdd: (notebook: Notebook) => void }) {
+  const [url, setUrl] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    const id = parseRepositoryReference(url)
+    if (!id) {
+      setError('Paste a GitHub repository URL, like https://github.com/owner/repo.')
+      return
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      onAdd(await lookupNotebook(id))
+      setUrl('')
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not add the notebook.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <form className="notebook-status" onSubmit={submit}>
+      <label htmlFor="notebook-url">Add a notebook by URL</label>
+      <div className="token-row">
+        <input
+          id="notebook-url"
+          className="token-input"
+          type="text"
+          inputMode="url"
+          placeholder="https://github.com/owner/repo"
+          value={url}
+          onChange={(event) => setUrl(event.target.value)}
+          autoComplete="off"
+        />
+        <Button type="submit" variant="primary" disabled={busy}>Add</Button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+    </form>
+  )
+}
+
 function AccessTokenForm({ message, onSubmit }: { message: string; onSubmit: (token: string) => void }) {
   const [token, setToken] = useState('')
   const submit = (event: FormEvent) => {
@@ -102,6 +173,8 @@ function AccessTokenForm({ message, onSubmit }: { message: string; onSubmit: (to
 export default function App() {
   const [state, setState] = useState<State>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
+  const [hiddenIds, setHiddenIds] = useState(readHidden)
+  const [added, setAdded] = useState(readAdded)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -127,6 +200,27 @@ export default function App() {
     setAttempt((value) => value + 1)
   }, [])
 
+  const hide = (id: string) => {
+    const next = [...hiddenIds, id]
+    setHiddenIds(next)
+    writeHidden(next)
+  }
+  const restore = (id: string) => {
+    const next = hiddenIds.filter((value) => value.toLowerCase() !== id.toLowerCase())
+    setHiddenIds(next)
+    writeHidden(next)
+  }
+  const addNotebook = (notebook: Notebook) => {
+    restore(notebook.id)
+    const next = [...added.filter((item) => item.id.toLowerCase() !== notebook.id.toLowerCase()), notebook]
+    setAdded(next)
+    writeAdded(next)
+  }
+  const { shown, hidden } =
+    state.status === 'ready'
+      ? visibleNotebooks(state.notebooks, added, hiddenIds)
+      : { shown: [], hidden: [] }
+
   return (
     <main className="app-shell">
       <header className="home-header">
@@ -147,7 +241,7 @@ export default function App() {
         )}
         <div role="status" className="notebook-status">
           {state.status === 'loading' && 'Loading notebooks…'}
-          {state.status === 'ready' && state.notebooks.length === 0 && 'No notebooks yet.'}
+          {state.status === 'ready' && shown.length === 0 && 'No notebooks yet.'}
         </div>
         {state.status === 'locked' && (
           <AccessTokenForm
@@ -164,9 +258,9 @@ export default function App() {
             <Button onClick={reload}>Try again</Button>
           </div>
         )}
-        {state.status === 'ready' && state.notebooks.length > 0 && (
+        {state.status === 'ready' && shown.length > 0 && (
           <ul className="notebook-list" role="list">
-            {state.notebooks.map((notebook) => (
+            {shown.map((notebook) => (
               <li key={notebook.id} className="notebook-card">
                 <Heading as="h3" className="notebook-name">{notebook.name}</Heading>
                 {notebook.description && (
@@ -177,10 +271,29 @@ export default function App() {
                     {notebook.issueCount} {notebook.issueCount === 1 ? 'page' : 'pages'}
                   </Text>
                 )}
+                <Button size="small" onClick={() => hide(notebook.id)} aria-label={`Hide ${notebook.name}`}>
+                  Hide
+                </Button>
               </li>
             ))}
           </ul>
         )}
+        {state.status === 'ready' && hidden.length > 0 && (
+          <details className="notebook-status">
+            <summary>Hidden notebooks ({hidden.length})</summary>
+            <ul className="notebook-list" role="list">
+              {hidden.map((notebook) => (
+                <li key={notebook.id} className="notebook-card">
+                  <Heading as="h3" className="notebook-name">{notebook.name}</Heading>
+                  <Button size="small" onClick={() => restore(notebook.id)} aria-label={`Show ${notebook.name}`}>
+                    Show
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+        {state.status === 'ready' && <AddNotebookForm onAdd={addNotebook} />}
       </section>
     </main>
   )

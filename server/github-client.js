@@ -162,6 +162,13 @@ export function createGitHubClient({
         .filter((repository) => !repository.disabled && repository.has_issues !== false)
         .map(toRepository)
     },
+    async getRepository(owner, repo) {
+      const repository = await requestJson('GET', repoPath(owner, repo))
+      if (repository.disabled || repository.has_issues === false) {
+        throw new GitHubApiError(404, 'Repository has no issues')
+      }
+      return toRepository(repository)
+    },
     async listIssues(owner, repo, { state = 'open' } = {}) {
       const issues = await requestAll(
         `${repoPath(owner, repo)}/issues?state=${encodeURIComponent(state)}&per_page=${PAGE_SIZE}`,
