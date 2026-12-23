@@ -138,6 +138,35 @@ The image listens on `0.0.0.0:4173` inside the container (`HOST`, `PORT`) and ha
 </details>
 
 <details>
+<summary>Self-hosting guide (scheduled updates and rollback)</summary>
+
+The release workflow publishes every commit on `main` that passes CI to `ghcr.io/pablonete/parauta`, tagged `sha-<full commit sha>` and `latest`. The image is configured for a production server and includes a Docker health check.
+
+On a Linux host with Docker Compose installed, clone this repository and create a private environment file from the template:
+
+```sh
+git clone https://github.com/pablonete/parauta.git /opt/parauta
+cd /opt/parauta
+cp deploy/self-hosted/.env.example deploy/self-hosted/.env
+chmod 600 deploy/self-hosted/.env
+```
+
+Edit `deploy/self-hosted/.env` and set `GH_TOKEN` to a GitHub token, `PARAUTA_ACCESS_TOKEN` to a separate long random secret, and `PARAUTA_ALLOWED_HOSTS` to the hostname served by your HTTPS reverse proxy. Keep `.env` private; it is ignored by Git. The included Compose file binds the app to localhost so it can sit behind that proxy. Make sure the image package is public for anonymous pulls, or authenticate Docker to GitHub Container Registry.
+
+Start the service and check it:
+
+```sh
+docker compose -f deploy/self-hosted/compose.yml up -d
+curl --fail http://127.0.0.1:4173/api/health
+```
+
+Schedule `deploy/self-hosted/update.sh` with the host's scheduler. It pulls the latest verified image, recreates the container, and checks `/api/health` with retries. If the check fails, it restores the exact image that was running before the update and checks it again; the script exits unsuccessfully so the scheduler can report a failed update. Keep the checkout available at the same path for scheduled runs. Updates only move forward with the published `latest` tag; use a `sha-<full commit sha>` tag in `.env` when you need to pin a version.
+
+The container uses `GH_TOKEN` (or `GITHUB_TOKEN`) because it has no `gh` CLI. Posting image attachments to comments additionally requires a derived image with `gh` installed; other features work with the published image.
+
+</details>
+
+<details>
 <summary>Verification, visual tests and review screenshots</summary>
 
 Run the complete local verification suite:

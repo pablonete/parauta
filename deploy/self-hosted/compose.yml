@@ -1,0 +1,14 @@
+services:
+  parauta:
+    image: ${PARAUTA_IMAGE:-ghcr.io/pablonete/parauta:latest}
+    container_name: parauta
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      HOST: 0.0.0.0
+      PORT: 4173
+      GH_TOKEN: ${GH_TOKEN:?Set GH_TOKEN in deploy/self-hosted/.env}
+      PARAUTA_ACCESS_TOKEN: ${PARAUTA_ACCESS_TOKEN:?Set PARAUTA_ACCESS_TOKEN in deploy/self-hosted/.env}
+      PARAUTA_ALLOWED_HOSTS: ${PARAUTA_ALLOWED_HOSTS:-localhost,127.0.0.1,[::1]}
+    ports:
+      - "127.0.0.1:4173:4173"
