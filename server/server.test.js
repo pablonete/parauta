@@ -865,6 +865,7 @@ test('image comments map a rejected GitHub token to 502 github_auth', async () =
     assert.equal(response.status, 502)
     assert.equal((await response.json()).code, 'github_auth')
   })
+})
 
 // ETags that, like GitHub's, do not cover the Link header.
 function withEtags(fetchImpl, { rateLimitWhen = () => false } = {}) {
