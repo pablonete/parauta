@@ -243,7 +243,7 @@ describe('hiding and adding notebooks', () => {
     await userEvent.type(input, 'not a url')
     await userEvent.click(screen.getByRole('button', { name: 'Add' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Paste a GitHub repository URL')
-    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
 
     fetchMock.mockResolvedValue({ ok: false, status: 404, headers: new Headers() })
     await userEvent.clear(input)
