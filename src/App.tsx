@@ -26,6 +26,13 @@ export interface Page {
   updatedAt: string
 }
 
+export interface PageComment {
+  id: number
+  body: string
+  author: string | null
+  createdAt: string
+}
+
 type State =
   | { status: 'loading' }
   | { status: 'locked'; message: string }
@@ -284,6 +291,12 @@ function PageView({
 }) {
   const repos = notebooks.some((item) => item.id === notebook.id) ? notebooks : [notebook, ...notebooks]
   const issues = pages.some((item) => item.number === page.number) ? pages : [page, ...pages]
+  const { state: commentsState, reload: reloadComments } = useApi<PageComment[]>(
+    `/api/notebooks/${notebook.id}/issues/${page.number}/comments`,
+  )
+  const comments = commentsState.status === 'ready' ? commentsState.data : []
+  const [selectedCommentId, setSelectedCommentId] = useState<number | null>(null)
+  const selectedComment = comments.find((comment) => comment.id === selectedCommentId)
   return (
     <article aria-label={`Page #${page.number}`} className="notebook-section">
       <header className="page-header">
@@ -313,8 +326,46 @@ function PageView({
         <Text as="p" className="notebook-meta page-number">#{page.number}</Text>
         <Heading as="h2" className="page-heading">{page.title}</Heading>
         <PageMeta page={page} />
+        <details className="history-dropdown">
+          <summary>History ({comments.length} {comments.length === 1 ? 'comment' : 'comments'})</summary>
+          <div className="history-options">
+            <button
+              type="button"
+              className="history-option"
+              aria-pressed={selectedCommentId === null}
+              onClick={() => setSelectedCommentId(null)}
+            >
+              Description
+            </button>
+            {comments.map((comment) => (
+              <button
+                key={comment.id}
+                type="button"
+                className="history-option"
+                aria-pressed={selectedCommentId === comment.id}
+                onClick={() => setSelectedCommentId(comment.id)}
+              >
+                <span>{comment.author ?? 'Unknown author'}</span>
+                <time dateTime={comment.createdAt}>{formatUpdated(comment.createdAt)}</time>
+              </button>
+            ))}
+            {commentsState.status === 'loading' && (
+              <p role="status" className="notebook-status">Loading comments…</p>
+            )}
+            {commentsState.status === 'error' && (
+              <div className="notebook-status">
+                <p role="alert">Could not load comments: {commentsState.message}</p>
+                <Button size="small" onClick={reloadComments}>Try again</Button>
+              </div>
+            )}
+          </div>
+        </details>
       </header>
-      <div className="page-body">{page.body?.trim() ? page.body : 'No description.'}</div>
+      <div className="page-body">
+        {selectedComment
+          ? selectedComment.body || 'No comment text.'
+          : page.body?.trim() || 'No description.'}
+      </div>
     </article>
   )
 }
@@ -346,6 +397,7 @@ function NotebookView({
   if (current) {
     return (
       <PageView
+        key={`${notebook.id}:${current.number}`}
         notebook={notebook}
         notebooks={notebooks}
         page={current}

@@ -119,6 +119,10 @@ test('demo mode serves synthetic notebooks without a token', async () => {
       await fetch(`${base}/api/notebooks/${notebooks[0].id}/issues/${notebook.issues[0].number}`)
     ).json()
     assert.ok(Array.isArray(issue.comments))
+    const comments = await (
+      await fetch(`${base}/api/notebooks/${notebooks[0].id}/issues/${notebook.issues[0].number}/comments`)
+    ).json()
+    assert.equal(comments[0].author, 'demo-gardener')
     const missing = await fetch(`${base}/api/notebooks/demo/nope`)
     assert.equal(missing.status, 404)
   })
@@ -183,6 +187,7 @@ test('serves the open issues of a notebook with labels and assignee outside demo
       },
     ],
   })
+
   const options = { tokenProvider: async () => 't', fetchImpl, demo: false, accessToken: 'k' }
   await withServer(options, async (base) => {
     assert.equal(await rawRequest(base, { path: '/api/notebooks/o/a/issues' }), 401)
@@ -199,6 +204,29 @@ test('serves the open issues of a notebook with labels and assignee outside demo
     assert.equal(query.get('sort'), 'updated')
     assert.equal(query.get('direction'), 'desc')
   })
+})
+
+test('serves issue comments outside demo mode behind the access guard', async () => {
+  const { calls, fetchImpl } = fakeGitHub({
+    'GET /repos/o/a/issues/4/comments': [
+      { id: 8, body: 'A note', user: { login: 'u' }, created_at: '2026-01-03T00:00:00Z' },
+    ],
+  })
+  await withServer(
+    { demo: false, tokenProvider: async () => 't', fetchImpl, accessToken: 'k' },
+    async (base) => {
+      assert.equal(await rawRequest(base, { path: '/api/notebooks/o/a/issues/4/comments' }), 401)
+      const response = await fetch(`${base}/api/notebooks/o/a/issues/4/comments`, {
+        headers: { authorization: 'Bearer k' },
+      })
+      const comments = await response.json()
+      assert.equal(comments[0].id, 8)
+      assert.equal(comments[0].author, 'u')
+      assert.equal(comments[0].body, 'A note')
+      assert.equal(comments[0].createdAt, '2026-01-03T00:00:00Z')
+      assert.equal(new URL(calls[0].url).pathname, '/repos/o/a/issues/4/comments')
+    },
+  )
 })
 
 test('lists recent issues, skipping pull requests, outside demo mode', async () => {

@@ -14,8 +14,8 @@ export const demoNotebooks = [
         updatedAt: '2026-05-02T09:00:00Z',
         body: 'Move the seedlings outside once the nights stay above 10 °C.',
         comments: [
-          { id: 1, author: 'demo-gardener', body: 'Seedlings look strong this week.' },
-          { id: 2, author: 'demo-neighbour', body: 'I can lend you some bamboo stakes.' },
+          { id: 1, author: 'demo-gardener', body: 'Seedlings look strong this week.', createdAt: '2026-05-02T10:00:00Z' },
+          { id: 2, author: 'demo-neighbour', body: 'I can lend you some bamboo stakes.', createdAt: '2026-05-03T11:30:00Z' },
         ],
       },
       {
@@ -56,7 +56,7 @@ export const demoNotebooks = [
         assignee: { login: 'demo-traveller', avatarUrl: null },
         updatedAt: '2026-05-01T09:00:00Z',
         body: 'Draw the route and mark viewpoints along the way.',
-        comments: [{ id: 1, author: 'demo-traveller', body: 'Added two beaches to visit.' }],
+        comments: [{ id: 1, author: 'demo-traveller', body: 'Added two beaches to visit.', createdAt: '2026-05-01T10:00:00Z' }],
       },
     ],
   },
@@ -118,6 +118,10 @@ export function resolveDemoNotebookRequest(segments) {
   if (rest[0] === 'issues' && rest.length === 2) {
     const issue = notebook.issues.find((item) => String(item.number) === rest[1])
     if (issue) return { status: 200, body: issue }
+  }
+  if (rest[0] === 'issues' && rest.length === 3 && rest[2] === 'comments') {
+    const issue = notebook.issues.find((item) => String(item.number) === rest[1])
+    if (issue) return { status: 200, body: issue.comments }
   }
   return { status: 404, body: { error: 'Not found' } }
 }

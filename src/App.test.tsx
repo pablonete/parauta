@@ -198,6 +198,9 @@ describe('App', () => {
         },
         { number: 3, title: 'Done', state: 'closed', labels: [], assignee: null, updatedAt: '2026-03-01T00:00:00Z' },
       ],
+      '/api/notebooks/demo/a/issues/2/comments': [
+        { id: 21, author: 'sam', body: 'I started on this page.', createdAt: '2026-02-02T00:00:00Z' },
+      ],
     }
     const fetchMock = vi.fn(async (url: string) => ({
       ok: true,
@@ -215,6 +218,15 @@ describe('App', () => {
     expect(screen.getByText('bug')).toBeInTheDocument()
     expect(screen.getByText('sam')).toBeInTheDocument()
 
+    await userEvent.click(screen.getByRole('button', { name: 'Newer' }))
+    await screen.findByText('History (1 comment)')
+    await userEvent.click(screen.getByText('History (1 comment)'))
+    await userEvent.click(screen.getByRole('button', { name: /sam/ }))
+    expect(screen.getByText('I started on this page.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Description' }))
+    expect(screen.getByText('No description.')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: '← Pages' }))
     await userEvent.click(screen.getByRole('button', { name: '← Notebooks' }))
     expect(await screen.findByRole('heading', { name: 'Notebooks' })).toBeInTheDocument()
   })
