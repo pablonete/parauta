@@ -43,7 +43,7 @@ test('does not serve files outside the build directory', async () => {
 })
 
 async function withServer(options, callback) {
-  const server = createServer(options)
+  const server = createServer({ accessToken: false, ...options })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   try {
     await callback(`http://127.0.0.1:${server.address().port}`)
@@ -430,11 +430,15 @@ const comment = (id) => ({ id, body: 'c' })
 
 test('does not cache a full last page, so later pages are found', async () => {
   let total = 100
-  const fetchImpl = async (url) => {
+  const fetchImpl = async (url, options) => {
     const page = Number(new URL(url).searchParams.get('page') ?? 1)
     const all = Array.from({ length: total }, (_, i) => comment(i))
     const items = all.slice((page - 1) * 100, page * 100)
-    const headers = { etag: `"p${page}-${items.length}"` }
+    const etag = `"p${page}-${items.length}"`
+    if (options.headers['if-none-match'] === etag) {
+      return new Response(null, { status: 304 })
+    }
+    const headers = { etag }
     if (total > page * 100) {
       headers.link = `<https://api.github.com/repos/o/r/issues/1/comments?per_page=100&page=${page + 1}>; rel="next"`
     }
@@ -515,4 +519,48 @@ test('evicts the least recently used cache entry beyond the bound', async () => 
   await client.getIssue('o', 'r', 501)
   assert.equal(seen['https://api.github.com/repos/o/r/issues/1'], undefined)
   assert.equal(seen['https://api.github.com/repos/o/r/issues/501'], '"v"')
+})
+
+const ownerKey = 'owner-key'
+
+test('token-backed endpoints require the owner access token', async () => {
+  const { calls, fetchImpl } = fakeGitHub({ 'GET /repos/o/r/issues': [] })
+  const tokenProvider = async () => 't'
+  const options = { tokenProvider, fetchImpl, demo: false, accessToken: ownerKey }
+  await withServer(options, async (base) => {
+    for (const path of ['/api/repos/o/r/issues', '/api/auth/status']) {
+      assert.equal(await rawRequest(base, { path }), 401)
+      assert.equal(
+        await rawRequest(base, { path, headers: { authorization: 'Bearer wrong' } }),
+        401,
+      )
+      assert.equal(
+        await rawRequest(base, { path, headers: { authorization: `Bearer ${ownerKey}!` } }),
+        401,
+      )
+    }
+    assert.equal(calls.length, 0)
+    const headers = { authorization: `Bearer ${ownerKey}` }
+    assert.equal(await rawRequest(base, { path: '/api/repos/o/r/issues', headers }), 200)
+    assert.equal(await rawRequest(base, { path: '/api/auth/status', headers }), 200)
+    assert.equal((await fetch(`${base}/api/health`)).status, 200)
+    assert.equal((await fetch(`${base}/api/mode`)).status, 200)
+  })
+})
+
+test('without a configured access token the guard fails closed', async () => {
+  const { calls, fetchImpl } = fakeGitHub({ 'GET /repos/o/r/issues': [] })
+  const options = { tokenProvider: async () => 't', fetchImpl, demo: false, accessToken: '' }
+  await withServer(options, async (base) => {
+    assert.equal(await rawRequest(base, { path: '/api/repos/o/r/issues' }), 503)
+    assert.equal(await rawRequest(base, { path: '/api/auth/status' }), 503)
+    assert.equal(calls.length, 0)
+  })
+})
+
+test('demo mode needs no access token', async () => {
+  await withServer({ demo: true, accessToken: ownerKey }, async (base) => {
+    assert.equal((await fetch(`${base}/api/notebooks`)).status, 200)
+    assert.deepEqual(await (await fetch(`${base}/api/auth/status`)).json(), { authenticated: true })
+  })
 })
