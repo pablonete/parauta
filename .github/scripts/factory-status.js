@@ -8,19 +8,26 @@ function escapeMarkdown(value) {
     .trim();
 }
 
+const MAX_LISTED_ISSUES = 10;
+
 function renderIssues(issues, repositoryUrl, emptyMessage) {
   if (issues.length === 0) {
     return `- ${emptyMessage}`;
   }
 
-  return [...issues]
-    .sort((left, right) => left.number - right.number)
+  const sorted = [...issues].sort((left, right) => left.number - right.number);
+  const hidden = sorted.length - MAX_LISTED_ISSUES;
+  const lines = sorted
+    .slice(0, MAX_LISTED_ISSUES)
     .map((issue) => {
       const title = escapeMarkdown(issue.title);
       const status = issue.status ? ` — ${escapeMarkdown(issue.status)}` : "";
       return `- [#${issue.number} ${title}](${repositoryUrl}/issues/${issue.number})${status}`;
-    })
-    .join("\n");
+    });
+  if (hidden > 0) {
+    lines.push(`- [+${hidden} more](${repositoryUrl}/issues)`);
+  }
+  return lines.join("\n");
 }
 
 export function renderFactoryStatus({ repositoryUrl, inProgress, blocked, deployments }) {
@@ -39,9 +46,9 @@ export function renderFactoryStatus({ repositoryUrl, inProgress, blocked, deploy
     "",
     renderIssues(inProgress, repositoryUrl, "No issues are currently in progress."),
     "",
-    "### Blocked, in backlog, or awaiting owner action",
+    "### Blocked or awaiting owner action",
     "",
-    renderIssues(blocked, repositoryUrl, "No issues are currently blocked, in backlog, or awaiting owner action."),
+    renderIssues(blocked, repositoryUrl, "No issues are currently blocked or awaiting owner action."),
     "",
     "### Recently deployed",
     "",

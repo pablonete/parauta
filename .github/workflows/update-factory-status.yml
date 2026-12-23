@@ -4,8 +4,6 @@ on:
   deployment_status:
   issues:
     types: [opened, edited, closed, reopened, assigned, unassigned, labeled, unlabeled]
-  pull_request:
-    types: [closed]
   push:
     branches: [main]
   schedule:
@@ -18,6 +16,7 @@ permissions:
   issues: read
   pull-requests: write
   checks: read
+  actions: write
 
 concurrency:
   group: update-factory-status
@@ -35,7 +34,7 @@ jobs:
         with:
           script: |
             const fs = require("node:fs");
-            const { renderFactoryStatus, replaceFactoryStatus } = await import("./.github/scripts/factory-status.js");
+            const { renderFactoryStatus, replaceFactoryStatus } = await import(`${process.env.GITHUB_WORKSPACE}/.github/scripts/factory-status.js`);
             const { owner, repo } = context.repo;
             const repositoryUrl = `https://github.com/${owner}/${repo}`;
 
@@ -60,6 +59,7 @@ jobs:
                         status { name }
                         assignees(first: 20) { nodes { login } }
                         subIssuesSummary { total }
+                        blockedBy(first: 50) { nodes { number state } }
                       }
                       pageInfo { endCursor hasNextPage }
                     }
@@ -77,19 +77,19 @@ jobs:
             const inProgress = tasks
               .filter((issue) => ["In progress", "In review"].includes(issue.status?.name))
               .map((issue) => ({ number: issue.number, title: issue.title, status: issue.status.name }));
+            const isOwnerAssigned = (issue) =>
+              issue.assignees.nodes.some((assignee) => assignee.login.toLowerCase() === owner.toLowerCase());
+            const hasOpenBlockers = (issue) => issue.blockedBy.nodes.some((blocker) => blocker.state === "OPEN");
+            const inProgressNumbers = new Set(inProgress.map((issue) => issue.number));
             const blocked = tasks
               .filter(
                 (issue) =>
-                  issue.status?.name === "Backlog" ||
-                  issue.assignees.nodes.some((assignee) => assignee.login.toLowerCase() === owner.toLowerCase())
+                  !inProgressNumbers.has(issue.number) && (hasOpenBlockers(issue) || isOwnerAssigned(issue))
               )
               .map((issue) => ({
                 number: issue.number,
                 title: issue.title,
-                status:
-                  issue.status?.name === "Backlog"
-                    ? "Backlog"
-                    : `Owner action${issue.status?.name ? ` — ${issue.status.name}` : ""}`
+                status: hasOpenBlockers(issue) ? "Blocked" : "Awaiting owner"
               }));
 
             const { data: deployments } = await github.rest.repos.listDeployments({

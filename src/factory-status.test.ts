@@ -17,6 +17,20 @@ describe("renderFactoryStatus", () => {
     expect(status).toContain("[1234567](https://github.com/pablonete/parauta/commit/1234567890abcdef) — 2026-12-23");
   });
 
+  it("caps long lists and links to the remaining issues", () => {
+    const blocked = Array.from({ length: 13 }, (_, index) => ({ number: index + 1, title: "Issue" }));
+    const status = renderFactoryStatus({
+      repositoryUrl: "https://github.com/pablonete/parauta",
+      inProgress: [],
+      blocked,
+      deployments: []
+    });
+
+    expect(status).toContain("[#10 Issue]");
+    expect(status).not.toContain("[#11 Issue]");
+    expect(status).toContain("[+3 more](https://github.com/pablonete/parauta/issues)");
+  });
+
   it("renders explicit empty states", () => {
     const status = renderFactoryStatus({
       repositoryUrl: "https://github.com/pablonete/parauta",
@@ -26,7 +40,7 @@ describe("renderFactoryStatus", () => {
     });
 
     expect(status).toContain("No issues are currently in progress.");
-    expect(status).toContain("No issues are currently blocked, in backlog, or awaiting owner action.");
+    expect(status).toContain("No issues are currently blocked or awaiting owner action.");
     expect(status).toContain("No successful deployments recorded yet.");
   });
 });

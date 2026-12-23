@@ -7,13 +7,24 @@ Parauta is a notebook-style app built for tablets and phones.
 The factory automatically refreshes this status and proposes README changes in a pull request.
 
 <!-- factory-status:start -->
+
 ### In progress
 
-- [#21 Show the factory's state in the README](https://github.com/pablonete/parauta/issues/21)
+- No issues are currently in progress.
 
-### Blocked, in backlog, or awaiting owner action
+### Blocked or awaiting owner action
 
-- [#19 Protect `main` with a ruleset](https://github.com/pablonete/parauta/issues/19) — Owner action — Todo.
+- [#15 Install the self\-hosted instance on the owner's server](https://github.com/pablonete/parauta/issues/15) — Blocked
+- [#16 Create an AI model deployment and provide its credentials](https://github.com/pablonete/parauta/issues/16) — Blocked
+- [#17 Register the GitHub App](https://github.com/pablonete/parauta/issues/17) — Blocked
+- [#19 Protect \`main\` with a ruleset](https://github.com/pablonete/parauta/issues/19) — Awaiting owner
+- [#27 Reviewers attach phone and tablet screenshots](https://github.com/pablonete/parauta/issues/27) — Blocked
+- [#30 Deploy the sample instance from \`main\`](https://github.com/pablonete/parauta/issues/30) — Blocked
+- [#31 Health check and automatic rollback](https://github.com/pablonete/parauta/issues/31) — Blocked
+- [#32 Test PRs on top of the ones merging ahead of them](https://github.com/pablonete/parauta/issues/32) — Blocked
+- [#33 Publish a versioned release artifact](https://github.com/pablonete/parauta/issues/33) — Blocked
+- [#34 Generic self\-hosting guide and install script](https://github.com/pablonete/parauta/issues/34) — Blocked
+- [+32 more](https://github.com/pablonete/parauta/issues)
 
 ### Recently deployed
 
