@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest'
-import { createElement, type ReactNode } from 'react'
+import { createElement, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { vi } from 'vitest'
 
 vi.mock('@primer/react', () => {
@@ -30,8 +30,13 @@ vi.mock('@primer/react', () => {
     children?: ReactNode
   }) => createElement(as, null, children)
 
-  const Button = ({ children }: { children?: ReactNode }) =>
-    createElement('button', null, children)
+  const Button = ({
+    children,
+    ...props
+  }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: string }) => {
+    const { variant, ...rest } = props
+    return createElement('button', { ...rest, 'data-variant': variant }, children)
+  }
 
   return {
     BaseStyles: Passthrough,

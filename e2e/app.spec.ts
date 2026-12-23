@@ -18,3 +18,18 @@ test('serves synthetic notebooks in demo mode', async ({ request }) => {
     'demo/garden-journal',
   )
 })
+
+test('long notebook names do not overflow the page', async ({ page }) => {
+  const name = 'x'.repeat(100)
+  await page.route('**/api/notebooks', (route) =>
+    route.fulfill({
+      json: [{ id: `demo/${name}`, name, description: name, issueCount: 1 }],
+    }),
+  )
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name })).toBeVisible()
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth,
+  )
+  expect(overflow).toBe(false)
+})

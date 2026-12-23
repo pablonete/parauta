@@ -150,6 +150,14 @@ export function createGitHubClient({
     `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`
 
   return {
+    async listRepositories() {
+      const repositories = await requestAll(
+        `/user/repos?per_page=${PAGE_SIZE}&sort=updated&affiliation=owner,collaborator,organization_member`,
+      )
+      return repositories
+        .filter((repository) => !repository.disabled && repository.has_issues !== false)
+        .map(toRepository)
+    },
     async listIssues(owner, repo, { state = 'open' } = {}) {
       const issues = await requestAll(
         `${repoPath(owner, repo)}/issues?state=${encodeURIComponent(state)}&per_page=${PAGE_SIZE}`,
@@ -188,6 +196,15 @@ export function createGitHubClient({
         ),
       )
     },
+  }
+}
+
+function toRepository(repository) {
+  return {
+    id: repository.full_name,
+    name: repository.name,
+    description: repository.description ?? null,
+    issueCount: null,
   }
 }
 

@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { ThemeProvider } from '@primer/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
@@ -11,12 +12,19 @@ function renderApp() {
   )
 }
 
-function mockFetch(response: Partial<Response>) {
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response))
+function mockFetch(response: Partial<Response> & { json?: () => Promise<unknown> }) {
+  const headers = new Headers({ 'content-type': 'application/json' })
+  const fetchMock = vi.fn().mockResolvedValue({ headers, ...response })
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
 }
 
 describe('App', () => {
-  afterEach(() => vi.unstubAllGlobals())
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    localStorage.clear()
+  })
 
   it('lists notebooks from the API', async () => {
     mockFetch({
@@ -45,5 +53,31 @@ describe('App', () => {
     mockFetch({ ok: false, status: 501 })
     renderApp()
     expect(await screen.findByRole('alert')).toHaveTextContent('Request failed (501)')
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+
+  it('asks for the access token and sends it as a bearer token', async () => {
+    const fetchMock = mockFetch({ ok: false, status: 401 })
+    renderApp()
+    await userEvent.type(await screen.findByLabelText('Access token'), 'secret')
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: async () => [{ id: 'o/a', name: 'Alpha', description: null, issueCount: null }],
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Unlock' }))
+
+    expect(await screen.findByRole('heading', { name: 'Alpha' })).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/notebooks',
+      expect.objectContaining({ headers: { authorization: 'Bearer secret' } }),
+    )
+  })
+
+  it('explains a non-JSON answer', async () => {
+    mockFetch({ ok: true, status: 200, headers: new Headers({ 'content-type': 'text/html' }) as Headers })
+    renderApp()
+    expect(await screen.findByRole('alert')).toHaveTextContent('npm run dev:server')
   })
 })

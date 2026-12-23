@@ -116,10 +116,29 @@ test('demo mode serves synthetic notebooks without a token', async () => {
   })
 })
 
-test('notebooks are not served outside demo mode', async () => {
-  await withServer({ demo: false }, async (base) => {
+test('lists the GitHub repositories as notebooks outside demo mode', async () => {
+  const { calls, fetchImpl } = fakeGitHub({
+    'GET /user/repos': [
+      { full_name: 'o/a', name: 'a', description: null, open_issues_count: 3 },
+      { full_name: 'o/b', name: 'b', description: 'B', has_issues: false },
+      { full_name: 'o/c', name: 'c', description: 'C', disabled: true },
+    ],
+  })
+  const options = { tokenProvider: async () => 't', fetchImpl, demo: false, accessToken: 'k' }
+  await withServer(options, async (base) => {
     assert.deepEqual(await (await fetch(`${base}/api/mode`)).json(), { demo: false })
-    assert.equal((await fetch(`${base}/api/notebooks`)).status, 501)
+    assert.equal(await rawRequest(base, { path: '/api/notebooks' }), 401)
+    assert.equal(calls.length, 0)
+    const response = await fetch(`${base}/api/notebooks`, {
+      headers: { authorization: 'Bearer k' },
+    })
+    assert.deepEqual(await response.json(), [
+      { id: 'o/a', name: 'a', description: null, issueCount: null },
+    ])
+    assert.equal(
+      await rawRequest(base, { path: '/api/notebooks/o/a', headers: { authorization: 'Bearer k' } }),
+      501,
+    )
   })
 })
 
