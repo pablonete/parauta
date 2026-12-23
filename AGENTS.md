@@ -69,6 +69,8 @@ A PR can merge only when:
 
 A reviewing agent must check phone and tablet behaviour, not only desktop.
 
+Workflows that create or update pull requests with `GITHUB_TOKEN` must explicitly dispatch required CI; GitHub does not trigger most workflows from events caused by that token.
+
 ## 7. Deployment
 
 - `main` is always deployable. There are no nightly or beta channels: anything validated goes to production.
