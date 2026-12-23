@@ -1,0 +1,195 @@
+name: Update factory status in README
+
+on:
+  deployment_status:
+  issues:
+    types: [opened, edited, closed, reopened, assigned, unassigned, labeled, unlabeled]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  deployments: read
+  issues: read
+  pull-requests: write
+  checks: read
+  actions: write
+
+concurrency:
+  group: update-factory-status
+  cancel-in-progress: false
+
+jobs:
+  update-readme:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/github-script@v7
+        id: render-status
+        with:
+          script: |
+            const fs = require("node:fs");
+            const { renderFactoryStatus, replaceFactoryStatus } = await import(`${process.env.GITHUB_WORKSPACE}/.github/scripts/factory-status.js`);
+            const { owner, repo } = context.repo;
+            const repositoryUrl = `https://github.com/${owner}/${repo}`;
+
+            async function graphql(query, variables = {}) {
+              const response = await github.request("POST /graphql", { query, variables });
+              if (response.data.errors?.length) {
+                throw new Error(response.data.errors.map((error) => error.message).join("; "));
+              }
+              return response.data.data;
+            }
+
+            const issues = [];
+            let after;
+            do {
+              const data = await graphql(
+                `query($owner: String!, $repo: String!, $after: String) {
+                  repository(owner: $owner, name: $repo) {
+                    issues(first: 100, states: OPEN, after: $after) {
+                      nodes {
+                        number
+                        title
+                        status { name }
+                        assignees(first: 20) { nodes { login } }
+                        subIssuesSummary { total }
+                        blockedBy(first: 50) { nodes { number state } }
+                        closedByPullRequestsReferences(first: 5, includeClosedPrs: false) { nodes { isDraft state } }
+                      }
+                      pageInfo { endCursor hasNextPage }
+                    }
+                  }
+                }`,
+                { owner, repo, after }
+              );
+              const connection = data.repository.issues;
+              issues.push(...connection.nodes);
+              after = connection.pageInfo.endCursor;
+              if (!connection.pageInfo.hasNextPage) break;
+            } while (after);
+
+            const tasks = issues.filter((issue) => issue.subIssuesSummary.total === 0);
+            const linkedPullRequestStatus = (issue) => {
+              const open = issue.closedByPullRequestsReferences.nodes.filter((pr) => pr.state === "OPEN");
+              if (open.length === 0) return undefined;
+              return open.some((pr) => !pr.isDraft) ? "In review" : "In progress";
+            };
+            const inProgress = tasks
+              .map((issue) => ({
+                number: issue.number,
+                title: issue.title,
+                status:
+                  ["In progress", "In review"].includes(issue.status?.name)
+                    ? issue.status.name
+                    : linkedPullRequestStatus(issue)
+              }))
+              .filter((issue) => issue.status);
+            const isOwnerAssigned = (issue) =>
+              issue.assignees.nodes.some((assignee) => assignee.login.toLowerCase() === owner.toLowerCase());
+            const hasOpenBlockers = (issue) => issue.blockedBy.nodes.some((blocker) => blocker.state === "OPEN");
+            const inProgressNumbers = new Set(inProgress.map((issue) => issue.number));
+            const blocked = tasks
+              .filter(
+                (issue) =>
+                  !inProgressNumbers.has(issue.number) && (hasOpenBlockers(issue) || isOwnerAssigned(issue))
+              )
+              .map((issue) => ({
+                number: issue.number,
+                title: issue.title,
+                status: hasOpenBlockers(issue) ? "Blocked" : "Awaiting owner"
+              }));
+
+            const { data: deployments } = await github.rest.repos.listDeployments({
+              owner,
+              repo,
+              per_page: 20
+            });
+            const successfulDeployments = [];
+            for (const deployment of deployments) {
+              if (!/^[0-9a-f]{40}$/i.test(deployment.sha)) continue;
+              const { data: statuses } = await github.rest.repos.listDeploymentStatuses({
+                owner,
+                repo,
+                deployment_id: deployment.id,
+                per_page: 10
+              });
+              const success = statuses.find((status) => status.state === "success");
+              if (success) {
+                successfulDeployments.push({
+                  sha: deployment.sha,
+                  date: success.created_at.slice(0, 10)
+                });
+              }
+              if (successfulDeployments.length === 5) break;
+            }
+
+            const readme = fs.readFileSync("README.md", "utf8");
+            const status = renderFactoryStatus({
+              repositoryUrl,
+              inProgress,
+              blocked,
+              deployments: successfulDeployments
+            });
+            const updated = replaceFactoryStatus(readme, status);
+            if (updated === readme) {
+              core.info("Factory status is already current.");
+              return;
+            }
+            fs.writeFileSync("README.md", updated);
+            core.info("Rendered updated factory status for the README.");
+      - uses: peter-evans/create-pull-request@v7
+        id: factory-status-pr
+        with:
+          token: ${{ github.token }}
+          base: main
+          branch: automation/factory-status
+          delete-branch: true
+          add-paths: README.md
+          commit-message: Update factory status in README
+          title: Update factory status in README
+          body: |
+            Automated refresh of the factory status section in README.md.
+
+            This change is generated from current issue statuses, owner assignments, and successful GitHub deployment records.
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const { data: pullRequests } = await github.rest.pulls.list({
+              owner,
+              repo,
+              state: "open",
+              head: `${owner}:automation/factory-status`,
+              base: "main",
+              per_page: 1
+            });
+            const pullRequest = pullRequests[0];
+            if (!pullRequest) {
+              core.info("No factory status update pull request is needed.");
+              return;
+            }
+
+            const { data: checks } = await github.rest.checks.listForRef({
+              owner,
+              repo,
+              ref: pullRequest.head.sha,
+              per_page: 100
+            });
+            const verify = checks.check_runs.find(
+              (check) => check.name === "verify" && check.head_sha === pullRequest.head.sha
+            );
+            if (!verify) {
+              await github.rest.actions.createWorkflowDispatch({
+                owner,
+                repo,
+                workflow_id: "ci.yml",
+                ref: pullRequest.head.ref
+              });
+              core.info(`Dispatched CI for factory status PR #${pullRequest.number}.`);
+            }
