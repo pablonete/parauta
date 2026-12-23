@@ -113,3 +113,62 @@ describe('App', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('rate limit')
   })
 })
+
+describe('hiding and adding notebooks', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    localStorage.clear()
+  })
+
+  const listed = [
+    { id: 'demo/a', name: 'Alpha', description: null, issueCount: 2 },
+    { id: 'demo/b', name: 'Beta', description: null, issueCount: 1 },
+  ]
+
+  it('hides a notebook, remembers it and can show it again', async () => {
+    mockFetch({ ok: true, json: async () => listed })
+    renderApp()
+    await userEvent.click(await screen.findByRole('button', { name: 'Hide Alpha' }))
+    expect(screen.queryByRole('button', { name: 'Hide Alpha' })).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Beta' })).toBeInTheDocument()
+    expect(JSON.parse(localStorage.getItem('parauta.hidden')!)).toEqual(['demo/a'])
+
+    await userEvent.click(screen.getByText('Hidden notebooks (1)'))
+    await userEvent.click(screen.getByRole('button', { name: 'Show Alpha' }))
+    expect(screen.getByRole('button', { name: 'Hide Alpha' })).toBeInTheDocument()
+  })
+
+  it('adds a notebook by URL', async () => {
+    const fetchMock = mockFetch({ ok: true, json: async () => listed })
+    renderApp()
+    await userEvent.type(await screen.findByLabelText('Add a notebook by URL'), 'https://github.com/o/new-one.git/issues')
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: async () => ({ id: 'o/new-one', name: 'o/new-one', description: 'Added.', issueCount: null }),
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Add' }))
+
+    expect(await screen.findByRole('heading', { name: 'o/new-one' })).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/notebooks/o/new-one', expect.anything())
+    expect(JSON.parse(localStorage.getItem('parauta.added')!)).toHaveLength(1)
+  })
+
+  it('rejects text that is not a repository URL and reports unknown repositories', async () => {
+    const fetchMock = mockFetch({ ok: true, json: async () => listed })
+    renderApp()
+    const input = await screen.findByLabelText('Add a notebook by URL')
+    await userEvent.type(input, 'not a url')
+    await userEvent.click(screen.getByRole('button', { name: 'Add' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Paste a GitHub repository URL')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    fetchMock.mockResolvedValue({ ok: false, status: 404, headers: new Headers() })
+    await userEvent.clear(input)
+    await userEvent.type(input, 'o/missing')
+    await userEvent.click(screen.getByRole('button', { name: 'Add' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('not found')
+  })
+})

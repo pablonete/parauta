@@ -33,3 +33,19 @@ test('long notebook names do not overflow the page', async ({ page }) => {
   )
   expect(overflow).toBe(false)
 })
+
+test('hides a notebook and adds one by URL', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Hide Trip planner' }).click()
+  await expect(page.getByRole('heading', { name: 'Trip planner' })).toBeHidden()
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Trip planner' })).toBeHidden()
+
+  await page.getByLabel('Add a notebook by URL').fill('https://github.com/demo/trip-planner')
+  await page.getByRole('button', { name: 'Add' }).click()
+  await expect(page.getByRole('heading', { name: 'Trip planner' })).toBeVisible()
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth,
+  )
+  expect(overflow).toBe(false)
+})
