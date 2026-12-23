@@ -5,6 +5,7 @@ import http from 'node:http'
 
 import { test } from 'vitest'
 
+import { createGitHubClient } from './github-client.js'
 import { createTokenProvider, GitHubTokenError } from './github-token.js'
 import { createServer } from './server.js'
 
@@ -372,6 +373,152 @@ test('a null JSON response from GitHub maps to 502', async () => {
   await withApiServer({ tokenProvider: async () => 't', fetchImpl }, async (base) => {
     assert.equal((await fetch(`${base}/api/repos/o/r/issues/3`)).status, 502)
   })
+})
+
+test('revalidates cached reads with ETag and reuses the cached body on 304', async () => {
+  const seen = []
+  const fetchImpl = async (url, options) => {
+    seen.push(options.headers['if-none-match'])
+    if (options.headers['if-none-match'] === '"v1"') {
+      return new Response(null, { status: 304 })
+    }
+    return new Response(JSON.stringify([{ number: 1, title: 'A' }]), {
+      status: 200,
+      headers: { etag: '"v1"' },
+    })
+  }
+  await withApiServer({ tokenProvider: async () => 't', fetchImpl }, async (base) => {
+    for (let i = 0; i < 2; i += 1) {
+      const issues = await (await fetch(`${base}/api/repos/o/r/issues`)).json()
+      assert.equal(issues[0].title, 'A')
+    }
+    assert.deepEqual(seen, [undefined, '"v1"'])
+  })
+})
+
+test('reports GitHub rate limits as 429 with Retry-After and stops calling GitHub', async () => {
+  let calls = 0
+  const fetchImpl = async () => {
+    calls += 1
+    return new Response('{}', {
+      status: 403,
+      headers: { 'x-ratelimit-remaining': '0', 'retry-after': '30' },
+    })
+  }
+  await withApiServer({ tokenProvider: async () => 't', fetchImpl }, async (base) => {
+    for (let i = 0; i < 2; i += 1) {
+      const response = await fetch(`${base}/api/repos/o/r/issues`)
+      assert.equal(response.status, 429)
+      assert.ok(Number(response.headers.get('retry-after')) > 0)
+    }
+    assert.equal(calls, 1)
+  })
+})
+
+test('plain 403 without rate-limit signals is not treated as a rate limit', async () => {
+  const fetchImpl = async () => new Response('{}', { status: 403 })
+  await withApiServer({ tokenProvider: async () => 't', fetchImpl }, async (base) => {
+    assert.equal((await fetch(`${base}/api/repos/o/r/issues`)).status, 502)
+  })
+})
+
+function clientWith(fetchImpl, { token = 't', now = () => 0 } = {}) {
+  return createGitHubClient({ tokenProvider: async () => token, fetchImpl, now })
+}
+
+const comment = (id) => ({ id, body: 'c' })
+
+test('does not cache a full last page, so later pages are found', async () => {
+  let total = 100
+  const fetchImpl = async (url, options) => {
+    const page = Number(new URL(url).searchParams.get('page') ?? 1)
+    const all = Array.from({ length: total }, (_, i) => comment(i))
+    const items = all.slice((page - 1) * 100, page * 100)
+    const etag = `"p${page}-${items.length}"`
+    if (options.headers['if-none-match'] === etag) {
+      return new Response(null, { status: 304 })
+    }
+    const headers = { etag }
+    if (total > page * 100) {
+      headers.link = `<https://api.github.com/repos/o/r/issues/1/comments?per_page=100&page=${page + 1}>; rel="next"`
+    }
+    return new Response(JSON.stringify(items), { status: 200, headers })
+  }
+  const client = clientWith(fetchImpl)
+  assert.equal((await client.listComments('o', 'r', 1)).length, 100)
+  total = 105
+  assert.equal((await client.listComments('o', 'r', 1)).length, 105)
+})
+
+test('serves cached reads without calling GitHub while rate limited, then resumes', async () => {
+  let time = 0
+  let calls = 0
+  let limited = false
+  const fetchImpl = async (url, options) => {
+    calls += 1
+    if (limited) {
+      return new Response('{}', { status: 429, headers: { 'retry-after': '30' } })
+    }
+    if (options.headers['if-none-match']) return new Response(null, { status: 304 })
+    return new Response(JSON.stringify({ number: 1, title: 'A' }), {
+      status: 200,
+      headers: { etag: '"v"' },
+    })
+  }
+  const client = clientWith(fetchImpl, { now: () => time })
+  await client.getIssue('o', 'r', 1)
+  limited = true
+  assert.equal((await client.getIssue('o', 'r', 1)).title, 'A')
+  assert.equal(calls, 2)
+  await assert.rejects(client.getIssue('o', 'r', 2), { status: 429 })
+  assert.equal(calls, 2)
+  time = 10_000
+  assert.equal((await client.getIssue('o', 'r', 1)).title, 'A')
+  await assert.rejects(client.getIssue('o', 'r', 2), { status: 429 })
+  assert.equal(calls, 2)
+  time = 31_000
+  limited = false
+  assert.equal((await client.getIssue('o', 'r', 1)).title, 'A')
+  assert.equal(calls, 3)
+})
+
+test('cache entries are isolated per token', async () => {
+  const seen = []
+  const fetchImpl = async (url, options) => {
+    seen.push(options.headers['if-none-match'])
+    return new Response(JSON.stringify({ number: 1 }), {
+      status: 200,
+      headers: { etag: '"v"' },
+    })
+  }
+  await clientWith(fetchImpl, { token: 'a' }).getIssue('o', 'r', 1)
+  const shared = createGitHubClient({ tokenProvider: tokens(['a', 'b', 'b']), fetchImpl })
+  await shared.getIssue('o', 'r', 1)
+  await shared.getIssue('o', 'r', 1)
+  await shared.getIssue('o', 'r', 1)
+  assert.deepEqual(seen, [undefined, undefined, undefined, '"v"'])
+})
+
+function tokens(list) {
+  let i = 0
+  return async () => list[Math.min(i++, list.length - 1)]
+}
+
+test('evicts the least recently used cache entry beyond the bound', async () => {
+  const seen = {}
+  const fetchImpl = async (url, options) => {
+    seen[url] = options.headers['if-none-match']
+    return new Response(JSON.stringify({ number: 1 }), {
+      status: 200,
+      headers: { etag: '"v"' },
+    })
+  }
+  const client = clientWith(fetchImpl)
+  for (let n = 1; n <= 501; n += 1) await client.getIssue('o', 'r', n)
+  await client.getIssue('o', 'r', 1)
+  await client.getIssue('o', 'r', 501)
+  assert.equal(seen['https://api.github.com/repos/o/r/issues/1'], undefined)
+  assert.equal(seen['https://api.github.com/repos/o/r/issues/501'], '"v"')
 })
 
 const ownerKey = 'owner-key'

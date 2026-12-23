@@ -5,7 +5,11 @@ import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 
 import { findNotebook, listNotebooks } from './demo-data.js'
-import { createGitHubClient, GitHubApiError } from './github-client.js'
+import {
+  createGitHubClient,
+  GitHubApiError,
+  GitHubRateLimitError,
+} from './github-client.js'
 import { getGitHubToken, GitHubTokenError } from './github-token.js'
 
 const directory = path.dirname(fileURLToPath(import.meta.url))
@@ -169,6 +173,9 @@ async function handleGitHubApi(request, response, github, url) {
   } catch (error) {
     if (error instanceof RequestError) {
       sendJson(response, error.status, { error: error.message })
+    } else if (error instanceof GitHubRateLimitError) {
+      response.setHeader('retry-after', String(error.retryAfterSeconds))
+      sendJson(response, 429, { error: error.message })
     } else if (error instanceof GitHubApiError) {
       const status = [401, 404].includes(error.status) ? error.status : 502
       sendJson(response, status, { error: error.message })
