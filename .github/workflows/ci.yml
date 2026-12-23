@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  issues: write
 
 jobs:
   verify:
@@ -22,3 +23,22 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run verify
+      - name: Track flaky tests
+        if: always() && hashFiles('playwright-report/results.json') != ''
+        continue-on-error: true
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require("node:fs");
+            const { trackFlakyTests } = await import(`${process.env.GITHUB_WORKSPACE}/.github/scripts/flaky-tests.js`);
+            const report = JSON.parse(fs.readFileSync("playwright-report/results.json", "utf8"));
+            const { owner, repo } = context.repo;
+            const results = await trackFlakyTests({
+              report,
+              github,
+              owner,
+              repo,
+              runUrl: `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`,
+              ref: context.ref,
+            });
+            for (const result of results) core.info(`${result.action} #${result.number}: ${result.title}`);
