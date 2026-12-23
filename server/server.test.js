@@ -68,7 +68,7 @@ test('auth status reports the token exists without exposing it', async () => {
 test('auth status reports unauthenticated when gh has no token', async () => {
   const run = (_command, _args, _options, callback) =>
     callback(new Error('not logged in'), '', 'secret stderr')
-  const tokenProvider = createTokenProvider({ run })
+  const tokenProvider = createTokenProvider({ run, env: {} })
   await withServer({ tokenProvider, demo: false }, async (base) => {
     const response = await fetch(`${base}/api/auth/status`)
     assert.deepEqual(await response.json(), { authenticated: false })
@@ -81,14 +81,21 @@ test('token provider runs gh auth token and trims the output', async () => {
     call = [command, args]
     callback(null, 'abc123\n', '')
   }
-  assert.equal(await createTokenProvider({ run })(), 'abc123')
+  assert.equal(await createTokenProvider({ run, env: {} })(), 'abc123')
   assert.deepEqual(call, ['gh', ['auth', 'token']])
+})
+
+test('token provider prefers GH_TOKEN, then GITHUB_TOKEN, without running gh', async () => {
+  const run = () => assert.fail('gh must not run when an env token is set')
+  const both = createTokenProvider({ run, env: { GH_TOKEN: ' a ', GITHUB_TOKEN: 'b' } })
+  assert.equal(await both(), 'a')
+  assert.equal(await createTokenProvider({ run, env: { GITHUB_TOKEN: 'b' } })(), 'b')
 })
 
 test('token provider errors never include command output', async () => {
   const run = (_command, _args, _options, callback) =>
     callback(new Error('boom secret'), 'secret-out', 'secret-err')
-  await assert.rejects(createTokenProvider({ run })(), (error) => {
+  await assert.rejects(createTokenProvider({ run, env: {} })(), (error) => {
     assert.ok(error instanceof GitHubTokenError)
     assert.ok(!error.message.includes('secret'))
     return true

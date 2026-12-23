@@ -413,7 +413,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.warn('PARAUTA_ACCESS_TOKEN is not set: token-backed endpoints are disabled.')
   }
   const host = process.env.HOST || '127.0.0.1'
-  createServer().listen(port, host, () => {
+  const server = createServer().listen(port, host, () => {
     console.log(`Parauta server listening on http://${host}:${port}`)
   })
+  // As PID 1 in a container the default signal handling does nothing.
+  for (const signal of ['SIGTERM', 'SIGINT']) {
+    process.on(signal, () => server.close(() => process.exit(0)))
+  }
 }

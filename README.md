@@ -85,12 +85,12 @@ Every commit on `main` that passes CI is published as a container image to `ghcr
 
 ```sh
 docker pull ghcr.io/pablonete/parauta:latest
-docker run -d --name parauta -p 127.0.0.1:4173:4173 \
-  -e PARAUTA_ACCESS_TOKEN=YOUR_SECRET -e PARAUTA_ALLOWED_HOSTS=parauta.example.com \
+docker run -d --init --name parauta -p 127.0.0.1:4173:4173 \
+  -e GH_TOKEN=YOUR_GITHUB_TOKEN -e PARAUTA_ACCESS_TOKEN=YOUR_SECRET -e PARAUTA_ALLOWED_HOSTS=parauta.example.com \
   ghcr.io/pablonete/parauta:latest
 ```
 
-The image listens on `0.0.0.0:4173` inside the container (`HOST`, `PORT`) and has a Docker health check on `/api/health`. To roll back, run an earlier `sha-` tag. The image does not include the `gh` CLI, so image attachments need a derived image or a host install. Set the package visibility to public in GitHub's package settings for anonymous pulls.
+The image listens on `0.0.0.0:4173` inside the container (`HOST`, `PORT`) and has a Docker health check on `/api/health`. Outside demo mode the server needs a GitHub token: set `GH_TOKEN` (or `GITHUB_TOKEN`) in the container environment, since the image has no `gh` CLI to sign in with. Posting images in comments runs `gh issue comment --attach`, so it also needs a derived image that installs `gh`; everything else works without it. To update, pull and recreate the container (`docker rm -f` then `docker run`); `docker restart` keeps running the old image. To roll back, run an earlier `sha-` tag. `latest` only ever moves forward to a newer commit. Set the package visibility to public in GitHub's package settings for anonymous pulls.
 
 ## Verification
 
