@@ -7,9 +7,9 @@ const PAGE_SIZE = 100
 const MAX_CACHE_ENTRIES = 500
 const MAX_RETRY_AFTER_S = 3600
 
-function nextPagePath(response) {
+function linkPath(response, rel) {
   const link = response.headers?.get?.('link') ?? ''
-  const match = /<([^>]+)>;\s*rel="next"/.exec(link)
+  const match = new RegExp(`<([^>]+)>;\\s*rel="${rel}"`).exec(link)
   if (!match) return null
   const url = new URL(match[1])
   return url.origin === API_BASE ? `${url.pathname}${url.search}` : null
@@ -63,7 +63,7 @@ export function createGitHubClient({
     if (cache.size > MAX_CACHE_ENTRIES) cache.delete(cache.keys().next().value)
   }
 
-  async function request(method, path, body) {
+  async function request(method, path, body, { allowEmpty = false } = {}) {
     const token = await tokenProvider()
     const cacheKey =
       method === 'GET'
@@ -71,7 +71,7 @@ export function createGitHubClient({
         : null
     const cached = cacheKey ? cache.get(cacheKey) : undefined
     if (now() < blockedUntil) {
-      if (cached) return { data: cached.data, next: cached.next }
+      if (cached) return { data: cached.data, next: cached.next, last: cached.last }
       throw new GitHubRateLimitError(Math.ceil((blockedUntil - now()) / 1000))
     }
     let response
@@ -94,12 +94,12 @@ export function createGitHubClient({
     }
     if (response.status === 304 && cached) {
       remember(cacheKey, cached)
-      return { data: cached.data, next: cached.next }
+      return { data: cached.data, next: cached.next, last: cached.last }
     }
     const wait = rateLimitWait(response, now)
     if (wait !== null) {
       blockedUntil = now() + wait * 1000
-      if (cached) return { data: cached.data, next: cached.next }
+      if (cached) return { data: cached.data, next: cached.next, last: cached.last }
       throw new GitHubRateLimitError(wait)
     }
     if (!response.ok) {
@@ -108,6 +108,7 @@ export function createGitHubClient({
         `GitHub API request failed with status ${response.status}`,
       )
     }
+    if (allowEmpty) return { data: null, next: null, last: null }
     let data
     try {
       data = await response.json()
@@ -117,14 +118,15 @@ export function createGitHubClient({
     if (data === null || typeof data !== 'object') {
       throw new GitHubApiError(502, 'GitHub API returned an invalid response')
     }
-    const next = nextPagePath(response)
+    const next = linkPath(response, 'next')
+    const last = linkPath(response, 'last')
     const etag = response.headers?.get?.('etag')
     // The ETag doesn't cover the Link header, so a full last page could hide
     // a page 2 created later.
     const fullLastPage =
       Array.isArray(data) && data.length >= PAGE_SIZE && !next
-    if (cacheKey && etag && !fullLastPage) remember(cacheKey, { etag, data, next })
-    return { data, next }
+    if (cacheKey && etag && !fullLastPage) remember(cacheKey, { etag, data, next, last })
+    return { data, next, last }
   }
 
   async function requestJson(method, path, body) {
@@ -186,6 +188,33 @@ export function createGitHubClient({
         `${repoPath(owner, repo)}/issues/${number}/comments?per_page=${PAGE_SIZE}`,
       )
       return comments.map(toComment)
+    },
+    // Newest comments only (the last two pages), so lookups still work on
+    // issues with more comments than listComments follows.
+    async listRecentComments(owner, repo, number) {
+      const base = `${repoPath(owner, repo)}/issues/${number}/comments?per_page=100`
+      const first = await request('GET', base)
+      if (!Array.isArray(first.data)) {
+        throw new GitHubApiError(502, 'GitHub API returned an invalid response')
+      }
+      if (!first.last) return first.data.map(toComment)
+      const lastPage = Number(new URL(`${API_BASE}${first.last}`).searchParams.get('page'))
+      const pages = [lastPage]
+      if (lastPage > 2) pages.unshift(lastPage - 1)
+      const comments = lastPage > 2 ? [] : [...first.data]
+      for (const page of pages) {
+        const result = await request('GET', `${base}&page=${page}`)
+        if (!Array.isArray(result.data)) {
+          throw new GitHubApiError(502, 'GitHub API returned an invalid response')
+        }
+        comments.push(...result.data)
+      }
+      return comments.map(toComment)
+    },
+    async deleteComment(owner, repo, id) {
+      await request('DELETE', `${repoPath(owner, repo)}/issues/comments/${id}`, undefined, {
+        allowEmpty: true,
+      })
     },
     async createComment(owner, repo, number, body) {
       return toComment(

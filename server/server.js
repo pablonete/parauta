@@ -4,6 +4,13 @@ import path from 'node:path'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 
+import {
+  AttachmentError,
+  createAttachmentPoster,
+  isValidRequestId,
+  MAX_ATTACHMENTS_REQUEST_BYTES,
+  parseAttachments,
+} from './attachments.js'
 import { resolveDemoNotebookRequest } from './demo-data.js'
 import {
   createGitHubClient,
@@ -27,15 +34,15 @@ class RequestError extends Error {
   }
 }
 
-async function readJsonBody(request) {
+async function readJsonBody(request, limit = 1_000_000) {
   const chunks = []
   let size = 0
   for await (const chunk of request) {
     size += chunk.length
-    if (size <= 1_000_000) chunks.push(chunk)
+    if (size <= limit) chunks.push(chunk)
   }
   // The body is drained first so the client receives the response cleanly.
-  if (size > 1_000_000) throw new RequestError(413, 'Request body too large')
+  if (size > limit) throw new RequestError(413, 'Request body too large')
   let parsed
   try {
     parsed = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
@@ -124,7 +131,7 @@ const githubAuthMessage =
   'GitHub rejected the server\'s token. Run "gh auth login" on the server or renew its token.'
 
 function sendGitHubError(response, error) {
-  if (error instanceof RequestError) {
+  if (error instanceof RequestError || error instanceof AttachmentError) {
     sendJson(response, error.status, { error: error.message })
   } else if (error instanceof GitHubRateLimitError) {
     response.setHeader('retry-after', String(error.retryAfterSeconds))
@@ -152,12 +159,12 @@ async function respondWithGitHub(response, load) {
 }
 
 const repoRoute =
-  /^\/api\/repos\/([\w.-]+)\/([\w.-]+)\/issues(?:\/(\d+)(\/comments)?)?$/
+  /^\/api\/repos\/([\w.-]+)\/([\w.-]+)\/issues(?:\/(\d+)(\/comments(\/images)?)?)?$/
 
-async function handleGitHubApi(request, response, github, url) {
+async function handleGitHubApi(request, response, github, url, postWithAttachments) {
   const match = repoRoute.exec(url.pathname)
   if (!match) return false
-  const [, owner, repo, number, comments] = match
+  const [, owner, repo, number, comments, images] = match
 
   try {
     const method = request.method
@@ -184,9 +191,31 @@ async function handleGitHubApi(request, response, github, url) {
       )
     } else if (number && !comments && method === 'GET') {
       sendJson(response, 200, await github.getIssue(owner, repo, number))
-    } else if (number && comments && method === 'GET') {
+    } else if (number && images && method === 'POST') {
+      const { body, attachments, requestId } = await readJsonBody(
+        request,
+        MAX_ATTACHMENTS_REQUEST_BYTES,
+      )
+      if (!isValidRequestId(requestId)) {
+        sendJson(response, 400, { error: 'requestId is required' })
+        return true
+      }
+      if (body !== undefined && typeof body !== 'string') {
+        sendJson(response, 400, { error: 'body must be a string' })
+        return true
+      }
+      const result = await postWithAttachments({
+        owner,
+        repo,
+        number,
+        body: (body ?? '').trim(),
+        attachments: parseAttachments(attachments),
+        requestId,
+      })
+      sendJson(response, result.duplicate ? 200 : 201, result.comment)
+    } else if (number && comments && !images && method === 'GET') {
       sendJson(response, 200, await github.listComments(owner, repo, number))
-    } else if (number && comments && method === 'POST') {
+    } else if (number && comments && !images && method === 'POST') {
       const { body } = await readJsonBody(request)
       if (typeof body !== 'string' || !body.trim()) {
         sendJson(response, 400, { error: 'body is required' })
@@ -211,11 +240,13 @@ async function handleGitHubApi(request, response, github, url) {
 export function createServer({
   tokenProvider = getGitHubToken,
   fetchImpl = fetch,
+  runGh,
   demo = process.env.PARAUTA_DEMO === '1',
   allowedHosts = parseAllowedHosts(process.env.PARAUTA_ALLOWED_HOSTS),
   accessToken = process.env.PARAUTA_ACCESS_TOKEN,
 } = {}) {
   const github = createGitHubClient({ tokenProvider, fetchImpl })
+  const postWithAttachments = createAttachmentPoster({ github, tokenProvider, runGh })
   return http.createServer(async (request, response) => {
     let url
     try {
@@ -250,7 +281,7 @@ export function createServer({
         sendJson(response, denied.status, { error: denied.error })
         return
       }
-      if (await handleGitHubApi(request, response, github, url)) return
+      if (await handleGitHubApi(request, response, github, url, postWithAttachments)) return
     }
 
     const pathname = request.url.split('?')[0]
