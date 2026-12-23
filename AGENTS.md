@@ -51,6 +51,8 @@ How the agent review works:
 ## 4. Work intake and states
 
 - An issue is **ready** when its status is `Todo` and **nobody is assigned**. Issues assigned to someone (for example the owner's manual steps) are never picked up by agents, even in `Todo`.
+- **Priority** is optional and set with the labels `priority:high`, `priority:mid` and `priority:low` (GitHub has no native priority field usable here). An issue with no priority label counts as Mid, so `priority:mid` is never required. If an issue has several priority labels, the highest wins. Only the owner and maintainers set priorities; agents never add, change or remove them (section 2).
+- **Dispatch order:** among ready issues, priority decides first (High, then Mid, then Low); within the same priority, take the lowest issue number first, or dependency order. Priority never overrides readiness: an issue that is not ready is never picked, whatever its priority. The coordinator and the intake automation both follow this rule.
 - `Backlog` holds issues that are blocked or not yet refined. When an issue's last `blocked by` issue closes, move it from `Backlog` to `Todo`.
 - When the last `blocked by` issue of an issue **assigned to the owner** closes, also comment on that issue mentioning the repository owner, saying it's unblocked and what they need to do. Post this ping from the unblock workflow (`github-actions[bot]`), not with the owner's token: GitHub doesn't notify people about their own comments.
 - Respect dependencies: don't start an issue while any of its `blocked by` issues are still open.
