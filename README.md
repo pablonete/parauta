@@ -72,3 +72,7 @@ npm run verify
 Visual tests (`e2e/visual.spec.ts`) compare screenshots of key screens at the phone and tablet viewports, in portrait and landscape. Run them alone with `npm run test:visual`. Update baselines only intentionally with `npm run test:visual:update`, and explain why in the PR.
 
 Reviewers capture phone and tablet screenshots of the changed screens with `REVIEW_PATHS=/,/some/path npm run review:screenshots` (demo mode, synthetic data). It rebuilds the app first and fails if a path doesn't return an OK response. Each run clears `review-screenshots/` and writes one PNG per path and viewport (phone and tablet, portrait and landscape).
+
+## AI provider (optional)
+
+The server can call an OpenAI-compatible chat completions API for features such as AI summaries. It is disabled unless both `PARAUTA_AI_API_KEY` and `PARAUTA_AI_MODEL` are set in the server's environment. `PARAUTA_AI_BASE_URL` optionally overrides the default `https://api.openai.com/v1`. Requests time out after 60 seconds. Demo mode must never call the provider, even if these variables are set. See `server/ai-provider.js`.
