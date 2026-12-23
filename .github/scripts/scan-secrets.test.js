@@ -41,7 +41,7 @@ test('allow marker suppresses a line', () => {
 })
 
 test('extra owner patterns come from the environment', () => {
-  const rules = [...RULES, ...loadExtraRules({ EXTRA_SECRET_PATTERNS: 'acme-corp\n\nproject-[a-z]+-x' })]
+  const rules = [...RULES, ...loadExtraRules({ EXTRA_SECRET_PATTERNS: 'acme-corp\n\nproject-[a-z]+-x' })] // secret-scan:allow (synthetic fixtures)
   const findings = scanDiff(diffAdding('see Acme-Corp docs'), rules)
   assert.equal(findings[0].rule, 'owner pattern #1')
 })
