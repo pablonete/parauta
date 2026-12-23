@@ -17,6 +17,8 @@ This repository is public. Everything you write here — code, issues, PRs, comm
 - Generic, reusable instructions ("how to self-host Parauta on a Linux box with a cron job that pulls new releases").
 - Example configuration with placeholders (`YOUR_HOST`, `example.com`).
 
+The `Secret scan` CI check fails on tokens, private keys, IP addresses and private hostnames in added lines (`.github/scripts/scan-secrets.js`). Owner-specific patterns come from the `EXTRA_SECRET_PATTERNS` repository secret, never from a committed file. Use placeholders; add `secret-scan:allow` to a line only for a false positive.
+
 If you're not sure, don't publish. Open an issue assigned to the repository owner that describes the question without the private detail.
 
 Private deployment details live in a separate private repository. Agents working in this public repository must not read it, copy from it or reference it.

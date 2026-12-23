@@ -10,10 +10,11 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:server": "node --test server/server.test.js",
+    "test:scripts": "node --test .github/scripts/scan-secrets.test.js",
     "test:e2e": "playwright test",
     "test:visual": "playwright test e2e/visual.spec.ts",
     "test:visual:update": "playwright test e2e/visual.spec.ts --update-snapshots",
-    "verify": "npm run lint && npm run test && npm run test:server && npm run build && npm run test:e2e"
+    "verify": "npm run lint && npm run test && npm run test:server && npm run test:scripts && npm run build && npm run test:e2e"
   },
   "dependencies": {
     "@primer/react": "38.50.0",
