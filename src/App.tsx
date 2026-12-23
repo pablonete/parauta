@@ -16,20 +16,35 @@ type State =
 
 const STORAGE_NAME = 'parauta.access'
 
+// Kept in memory too, so a browser that blocks storage still works until reload.
+let memoryToken: string | null = null
+
 function readStoredToken() {
   try {
-    return localStorage.getItem(STORAGE_NAME)
+    return localStorage.getItem(STORAGE_NAME) ?? memoryToken
   } catch {
-    return null
+    return memoryToken
   }
 }
 
-function storeToken(token: string) {
+function storeToken(token: string | null) {
+  memoryToken = token
   try {
-    localStorage.setItem(STORAGE_NAME, token)
+    if (token) localStorage.setItem(STORAGE_NAME, token)
+    else localStorage.removeItem(STORAGE_NAME)
   } catch {
-    // Without storage the token only lasts for this page load.
+    // Storage is blocked: the in-memory copy is used instead.
   }
+}
+
+async function errorMessage(response: Response) {
+  try {
+    const body = (await response.json()) as { error?: unknown }
+    if (typeof body.error === 'string') return body.error
+  } catch {
+    // Falls back to the status below.
+  }
+  return `Request failed (${response.status})`
 }
 
 async function loadNotebooks(signal: AbortSignal): Promise<State> {
@@ -38,24 +53,24 @@ async function loadNotebooks(signal: AbortSignal): Promise<State> {
     signal,
     headers: token ? { authorization: `Bearer ${token}` } : undefined,
   })
-  if (response.status === 401 || response.status === 503) {
-    return {
-      status: 'locked',
-      message:
-        response.status === 503
-          ? 'This server has no access token configured. Set PARAUTA_ACCESS_TOKEN on the server.'
-          : token
-            ? 'That access token was not accepted.'
-            : 'Enter the access token of this Parauta server.',
-    }
-  }
   const isJson = response.headers.get('content-type')?.includes('application/json')
   if (!isJson) {
     throw new Error(
       'The Parauta server did not answer. When using "npm run dev", also run "npm run dev:server".',
     )
   }
-  if (!response.ok) throw new Error(`Request failed (${response.status})`)
+  if (response.status === 401) {
+    return {
+      status: 'locked',
+      message: token
+        ? 'That access token was not accepted.'
+        : 'Enter the access token of this Parauta server.',
+    }
+  }
+  if (response.status === 429) {
+    throw new Error('GitHub rate limit reached. Try again in a few minutes.')
+  }
+  if (!response.ok) throw new Error(await errorMessage(response))
   return { status: 'ready', notebooks: (await response.json()) as Notebook[] }
 }
 
@@ -120,6 +135,16 @@ export default function App() {
       </header>
       <section aria-labelledby="notebooks-heading" className="notebook-section">
         <Heading as="h2" id="notebooks-heading" className="notebook-heading">Notebooks</Heading>
+        {state.status !== 'locked' && readStoredToken() && (
+          <Button
+            onClick={() => {
+              storeToken(null)
+              reload()
+            }}
+          >
+            Forget access token
+          </Button>
+        )}
         <div role="status" className="notebook-status">
           {state.status === 'loading' && 'Loading notebooks…'}
           {state.status === 'ready' && state.notebooks.length === 0 && 'No notebooks yet.'}

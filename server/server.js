@@ -120,17 +120,23 @@ function checkAccess(request, accessToken) {
   return null
 }
 
+const githubAuthMessage =
+  'GitHub rejected the server\'s token. Run "gh auth login" on the server or renew its token.'
+
 function sendGitHubError(response, error) {
   if (error instanceof RequestError) {
     sendJson(response, error.status, { error: error.message })
   } else if (error instanceof GitHubRateLimitError) {
     response.setHeader('retry-after', String(error.retryAfterSeconds))
     sendJson(response, 429, { error: error.message })
+  } else if (error instanceof GitHubApiError && error.status === 401) {
+    // Distinct from 401 "Access token required", which is about the Parauta token.
+    sendJson(response, 502, { error: githubAuthMessage, code: 'github_auth' })
   } else if (error instanceof GitHubApiError) {
-    const status = [401, 404].includes(error.status) ? error.status : 502
+    const status = error.status === 404 ? 404 : 502
     sendJson(response, status, { error: error.message })
   } else if (error instanceof GitHubTokenError) {
-    sendJson(response, 401, { error: error.message })
+    sendJson(response, 502, { error: error.message, code: 'github_auth' })
   } else {
     console.error(`Unhandled error: ${error?.name}`)
     sendJson(response, 500, { error: 'Internal error' })

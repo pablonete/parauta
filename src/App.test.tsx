@@ -80,4 +80,36 @@ describe('App', () => {
     renderApp()
     expect(await screen.findByRole('alert')).toHaveTextContent('npm run dev:server')
   })
+
+  it('shows the server message for GitHub token failures instead of the token form', async () => {
+    mockFetch({
+      ok: false,
+      status: 502,
+      json: async () => ({ error: 'Run "gh auth login" on the server.', code: 'github_auth' }),
+    })
+    renderApp()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Run "gh auth login"')
+    expect(screen.queryByLabelText('Access token')).not.toBeInTheDocument()
+  })
+
+  it('does not ask for a token on 503 and can forget a stored token', async () => {
+    localStorage.setItem('parauta.access', 'old')
+    const fetchMock = mockFetch({
+      ok: false,
+      status: 503,
+      json: async () => ({ error: 'Access token not configured. Set PARAUTA_ACCESS_TOKEN.' }),
+    })
+    renderApp()
+    expect(await screen.findByRole('alert')).toHaveTextContent('PARAUTA_ACCESS_TOKEN')
+    expect(screen.queryByLabelText('Access token')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Forget access token' }))
+    expect(localStorage.getItem('parauta.access')).toBeNull()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('explains rate limits', async () => {
+    mockFetch({ ok: false, status: 429, json: async () => ({}) })
+    renderApp()
+    expect(await screen.findByRole('alert')).toHaveTextContent('rate limit')
+  })
 })

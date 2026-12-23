@@ -202,7 +202,7 @@ export function createGitHubClient({
 function toRepository(repository) {
   return {
     id: repository.full_name,
-    name: repository.name,
+    name: repository.full_name,
     description: repository.description ?? null,
     issueCount: null,
   }

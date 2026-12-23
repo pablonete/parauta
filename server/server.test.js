@@ -133,7 +133,7 @@ test('lists the GitHub repositories as notebooks outside demo mode', async () =>
       headers: { authorization: 'Bearer k' },
     })
     assert.deepEqual(await response.json(), [
-      { id: 'o/a', name: 'a', description: null, issueCount: null },
+      { id: 'o/a', name: 'o/a', description: null, issueCount: null },
     ])
     assert.equal(
       await rawRequest(base, { path: '/api/notebooks/o/a', headers: { authorization: 'Bearer k' } }),
@@ -218,7 +218,19 @@ test('maps missing token and GitHub errors to HTTP statuses', async () => {
     throw new GitHubTokenError('No GitHub token available.')
   }
   await withApiServer({ tokenProvider: failing, fetchImpl }, async (base) => {
-    assert.equal((await fetch(`${base}/api/repos/o/r/issues`)).status, 401)
+    const response = await fetch(`${base}/api/repos/o/r/issues`)
+    assert.equal(response.status, 502)
+    assert.deepEqual(await response.json(), {
+      error: 'No GitHub token available.',
+      code: 'github_auth',
+    })
+  })
+  const rejecting = async () => new Response('{}', { status: 401 })
+  const options = { tokenProvider: async () => 't', fetchImpl: rejecting, demo: false, accessToken: 'k' }
+  await withServer(options, async (base) => {
+    const response = await fetch(`${base}/api/notebooks`, { headers: { authorization: 'Bearer k' } })
+    assert.equal(response.status, 502)
+    assert.equal((await response.json()).code, 'github_auth')
   })
   await withApiServer({ tokenProvider: async () => 't', fetchImpl }, async (base) => {
     assert.equal((await fetch(`${base}/api/repos/o/r/issues/5`)).status, 404)
