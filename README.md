@@ -2,6 +2,22 @@
 
 Parauta is a notebook-style app built for tablets and phones.
 
+## Factory status
+
+This section is maintained automatically by the repository's factory workflows.
+
+### In progress
+
+- [#21 Show the factory's state in the README](https://github.com/pablonete/parauta/issues/21)
+
+### Blocked
+
+- [#19 Protect `main` with a ruleset](https://github.com/pablonete/parauta/issues/19) — repository settings require owner access.
+
+### Recently deployed
+
+- No deployments have been recorded yet.
+
 ## Development
 
 Prerequisites:
