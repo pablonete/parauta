@@ -40,6 +40,11 @@ In both cases, open or update an issue assigned to the repository owner that sta
 
 Merging needs only passing required checks and an agent review. A human review is not required.
 
+How the agent review works:
+- The review is done by a **different session** from the one that wrote the PR, ideally using a **different model**.
+- The reviewer posts its verdict as a PR comment, stating which model it used and whether the PR is ready to merge. A GitHub approval is not needed: all agents act with the owner's token, and GitHub doesn't let an author approve their own PR.
+- The coordinator arranges the review and merges once the review says it's ready. Never ask the owner to arrange a review.
+
 ## 4. Work intake and states
 
 - An issue is **ready** when its status is `Todo` and **nobody is assigned**. Issues assigned to someone (for example the owner's manual steps) are never picked up by agents, even in `Todo`.
