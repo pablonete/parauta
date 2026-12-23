@@ -68,4 +68,5 @@ jobs:
           exit 1
       - name: Roll back
         if: ${{ failure() && steps.config.outputs.configured == 'true' && steps.health.outcome == 'failure' }}
-        run: npx --yes wrangler@4.177.0 rollback --message "Automatic rollback: health check failed"
+        run: |
+          npx --yes wrangler@4.177.0 rollback --message "Automatic rollback, health check failed"
