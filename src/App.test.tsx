@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ThemeProvider } from '@primer/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -231,6 +231,24 @@ describe('App', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Description' }))
     expect(screen.getByText('No description.')).toBeInTheDocument()
     expect(historySummary.closest('details')).not.toHaveAttribute('open')
+
+    const reply = screen.getByRole('textbox', { name: 'Reply' })
+    await userEvent.type(reply, 'Thanks')
+    expect(reply).toHaveValue('Thanks')
+    const handle = screen.getByRole('separator', { name: 'Resize reply input' })
+    expect(handle).toHaveAttribute('aria-valuenow', '96')
+    handle.focus()
+    await userEvent.keyboard('{ArrowUp}')
+    expect(handle).toHaveAttribute('aria-valuenow', '120')
+    for (let i = 0; i < 40; i++) await userEvent.keyboard('{ArrowUp}')
+    const tall = Number(handle.getAttribute('aria-valuenow'))
+    expect(tall + 28).toBeLessThanOrEqual(window.innerHeight / 2)
+    const originalHeight = window.innerHeight
+    window.innerHeight = 390
+    window.dispatchEvent(new Event('resize'))
+    await waitFor(() => expect(Number(handle.getAttribute('aria-valuenow')) + 28).toBeLessThanOrEqual(195))
+    window.innerHeight = originalHeight
+    window.dispatchEvent(new Event('resize'))
 
     await userEvent.click(screen.getByRole('button', { name: '← Pages' }))
     await userEvent.click(screen.getByRole('button', { name: '← Notebooks' }))

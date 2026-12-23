@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { Button, Heading, Text } from '@primer/react'
 import {
   parseRepositoryReference,
@@ -272,6 +272,82 @@ function PageMeta({ page }: { page: Page }) {
   )
 }
 
+const REPLY_MIN_HEIGHT = 48
+const REPLY_DEFAULT_HEIGHT = 96
+
+const REPLY_HANDLE_HEIGHT = 28
+
+// The whole dock (handle included) never exceeds half the viewport.
+function clampReplyHeight(value: number, viewportHeight: number) {
+  const max = Math.max(REPLY_MIN_HEIGHT, Math.floor(viewportHeight / 2) - REPLY_HANDLE_HEIGHT)
+  return Math.min(Math.max(value, REPLY_MIN_HEIGHT), max)
+}
+
+function ReplyInput() {
+  const [requestedHeight, setRequestedHeight] = useState(REPLY_DEFAULT_HEIGHT)
+  const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight)
+  const [text, setText] = useState('')
+  const height = clampReplyHeight(requestedHeight, viewportHeight)
+  const maxHeight = clampReplyHeight(Infinity, viewportHeight)
+  useEffect(() => {
+    const onResize = () => setViewportHeight(window.innerHeight)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+  useEffect(() => {
+    const root = document.documentElement
+    root.style.setProperty('--reply-height', `${height}px`)
+    return () => {
+      root.style.removeProperty('--reply-height')
+    }
+  }, [height])
+  const setHeight = (value: number) => setRequestedHeight(clampReplyHeight(value, window.innerHeight))
+  const startDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const startY = event.clientY
+    const startHeight = height
+    const target = event.currentTarget
+    target.setPointerCapture(event.pointerId)
+    const move = (moveEvent: PointerEvent) => setHeight(startHeight + startY - moveEvent.clientY)
+    const stop = () => {
+      target.removeEventListener('pointermove', move)
+      target.removeEventListener('pointerup', stop)
+      target.removeEventListener('pointercancel', stop)
+    }
+    target.addEventListener('pointermove', move)
+    target.addEventListener('pointerup', stop)
+    target.addEventListener('pointercancel', stop)
+  }
+  const onHandleKey = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'ArrowUp') setHeight(height + 24)
+    else if (event.key === 'ArrowDown') setHeight(height - 24)
+    else return
+    event.preventDefault()
+  }
+  return (
+    <div className="reply-dock">
+      <div
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Resize reply input"
+        aria-valuemin={REPLY_MIN_HEIGHT}
+        aria-valuemax={maxHeight}
+        aria-valuenow={height}
+        tabIndex={0}
+        className="reply-handle"
+        onPointerDown={startDrag}
+        onKeyDown={onHandleKey}
+      />
+      <textarea
+        aria-label="Reply"
+        className="reply-input"
+        placeholder="Write a reply…"
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+      />
+    </div>
+  )
+}
+
 function PageView({
   notebook,
   notebooks,
@@ -515,6 +591,7 @@ function PageView({
           page.body?.trim() || 'No description.'
         )}
       </div>
+      <ReplyInput />
     </article>
   )
 }

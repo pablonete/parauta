@@ -186,3 +186,18 @@ test('long repository and issue names do not overflow the page view', async ({ p
   )
   expect(overflow).toBe(false)
 })
+
+test('the reply input stays on screen when the viewport shrinks', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+  await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
+  const handle = page.getByRole('separator', { name: 'Resize reply input' })
+  await handle.focus()
+  for (let i = 0; i < 40; i++) await page.keyboard.press('ArrowUp')
+  const { width, height } = page.viewportSize()!
+  await page.setViewportSize({ width: Math.min(width, height), height: Math.min(width, height) / 2 })
+  const box = await handle.boundingBox()
+  expect(box!.y).toBeGreaterThanOrEqual(0)
+  const dock = await page.locator('.reply-dock').boundingBox()
+  expect(dock!.height).toBeLessThanOrEqual(page.viewportSize()!.height / 2 + 1)
+})

@@ -219,7 +219,7 @@ body {
 
 .history-options {
   position: absolute;
-  z-index: 1;
+  z-index: 20;
   top: calc(100% + 4px);
   left: 0;
   width: 100%;
@@ -422,4 +422,58 @@ body {
 .page-assignee > span {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.notebook-section:has(.reply-dock) {
+  padding-bottom: calc(var(--reply-height, 96px) + 40px);
+}
+
+.reply-dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 10;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  height: calc(var(--reply-height) + 28px);
+  padding: 0 12px calc(8px + env(safe-area-inset-bottom));
+  background: #ffffff;
+  border-top: 1px solid #d0d7de;
+  box-shadow: 0 -4px 16px rgba(140, 149, 159, 0.25);
+}
+
+.reply-handle {
+  flex: none;
+  height: 28px;
+  cursor: ns-resize;
+  touch-action: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.reply-handle::before {
+  content: "";
+  width: 48px;
+  height: 4px;
+  border-radius: 2px;
+  background: #8c959f;
+}
+
+.reply-input {
+  flex: 1;
+  min-height: 0;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px;
+  font: inherit;
+  resize: none;
+  border: 1px solid #d0d7de;
+  border-radius: 6px;
+}
+
+html:has(.reply-dock) {
+  scroll-padding-bottom: calc(var(--reply-height, 96px) + 40px);
 }
