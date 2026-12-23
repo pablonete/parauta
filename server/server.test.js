@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import http from 'node:http'
 
-import { test } from 'vitest'
+import { expect, test } from 'vitest'
 
 import { createTokenProvider, GitHubTokenError } from './github-token.js'
 import { createServer } from './server.js'
@@ -115,11 +115,17 @@ test('demo mode serves synthetic notebooks without a token', async () => {
   })
 })
 
-test('notebooks are not served outside demo mode', async () => {
-  await withServer({ demo: false }, async (base) => {
-    assert.deepEqual(await (await fetch(`${base}/api/mode`)).json(), { demo: false })
-    assert.equal((await fetch(`${base}/api/notebooks`)).status, 501)
-  })
+test('notebooks use the GitHub API outside demo mode', async () => {
+  const { fetchImpl } = fakeGitHub({ 'GET /user/repos': [] })
+  await withServer(
+    { demo: false, tokenProvider: async () => 't', fetchImpl },
+    async (base) => {
+      assert.deepEqual(await (await fetch(`${base}/api/mode`)).json(), { demo: false })
+      const response = await fetch(`${base}/api/notebooks`)
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual([])
+    },
+  )
 })
 
 test('malformed notebook URLs do not crash the server', async () => {
@@ -167,6 +173,36 @@ test('lists issues without pull requests and without exposing the token', async 
     assert.ok(!text.includes('secret-token'))
     assert.equal(calls[0].options.headers.authorization, 'Bearer secret-token')
   })
+})
+
+test('lists the authenticated user repositories as notebooks', async () => {
+  const { calls, fetchImpl } = fakeGitHub({
+    'GET /user/repos': [
+      {
+        full_name: 'owner/notebook',
+        description: null,
+        open_issues_count: 3,
+        html_url: 'https://github.com/owner/notebook',
+      },
+    ],
+  })
+  await withApiServer(
+    { tokenProvider: async () => 'secret-token', fetchImpl },
+    async (base) => {
+      const response = await fetch(`${base}/api/notebooks`)
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual([
+        {
+          id: 'owner/notebook',
+          name: 'owner/notebook',
+          description: '',
+          issueCount: 3,
+          url: 'https://github.com/owner/notebook',
+        },
+      ])
+      expect(calls[0].options.headers.authorization).toBe('Bearer secret-token')
+    },
+  )
 })
 
 test('creates a comment through the GitHub API', async () => {
@@ -377,11 +413,14 @@ test('a null JSON response from GitHub maps to 502', async () => {
 const ownerKey = 'owner-key'
 
 test('token-backed endpoints require the owner access token', async () => {
-  const { calls, fetchImpl } = fakeGitHub({ 'GET /repos/o/r/issues': [] })
+  const { calls, fetchImpl } = fakeGitHub({
+    'GET /repos/o/r/issues': [],
+    'GET /user/repos': [],
+  })
   const tokenProvider = async () => 't'
   const options = { tokenProvider, fetchImpl, demo: false, accessToken: ownerKey }
   await withServer(options, async (base) => {
-    for (const path of ['/api/repos/o/r/issues', '/api/auth/status']) {
+    for (const path of ['/api/repos/o/r/issues', '/api/auth/status', '/api/notebooks']) {
       assert.equal(await rawRequest(base, { path }), 401)
       assert.equal(
         await rawRequest(base, { path, headers: { authorization: 'Bearer wrong' } }),

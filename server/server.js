@@ -228,6 +228,33 @@ export function createServer({
       if (await handleGitHubApi(request, response, github, url)) return
     }
 
+    if (url.pathname === '/api/notebooks' && request.method === 'GET' && !demo) {
+      const rejection = checkApiRequest(request, allowedHosts)
+      if (rejection) {
+        sendJson(response, rejection.status, { error: rejection.error })
+        return
+      }
+      const denied = checkAccess(request, accessToken)
+      if (denied) {
+        sendJson(response, denied.status, { error: denied.error })
+        return
+      }
+      try {
+        sendJson(response, 200, await github.listRepositories())
+      } catch (error) {
+        if (error instanceof GitHubApiError) {
+          const status = [401, 404].includes(error.status) ? error.status : 502
+          sendJson(response, status, { error: error.message })
+        } else if (error instanceof GitHubTokenError) {
+          sendJson(response, 401, { error: error.message })
+        } else {
+          console.error(`Unhandled error: ${error?.name}`)
+          sendJson(response, 500, { error: 'Internal error' })
+        }
+      }
+      return
+    }
+
     const pathname = request.url.split('?')[0]
     if (
       request.method === 'GET' &&
