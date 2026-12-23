@@ -1,17 +1,42 @@
 import { render, screen } from '@testing-library/react'
-import { ThemeProvider } from '@primer/react'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 
 describe('App', () => {
-  it('renders the Parauta welcome', () => {
-    render(
-      <ThemeProvider colorMode="light">
-        <App />
-      </ThemeProvider>,
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('lists notebooks returned by the API', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify([
+            {
+              id: 'demo/garden-journal',
+              name: 'Garden journal',
+              description: 'Notes about a small vegetable garden.',
+              issueCount: 2,
+            },
+          ]),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      ),
     )
 
+    render(<App />)
     expect(screen.getByRole('heading', { name: 'Parauta' })).toBeInTheDocument()
-    expect(screen.getByText('A notebook for every GitHub issue.')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Garden journal' })).toBeInTheDocument()
+    expect(screen.getByText('2 issues')).toBeInTheDocument()
+  })
+
+  it('shows API errors instead of a success-shaped empty state', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 503 })))
+
+    render(<App />)
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not load notebooks (HTTP 503).',
+    )
   })
 })

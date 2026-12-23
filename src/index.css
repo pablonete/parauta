@@ -11,31 +11,56 @@ body {
 
 .app-shell {
   min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 32px;
+  padding: 24px;
   box-sizing: border-box;
   background: #f6f8fa;
 }
 
-.welcome-card {
+.notebook-page {
   width: 100%;
-  max-width: 560px;
+  max-width: 960px;
+  margin: 0 auto;
   box-sizing: border-box;
-  padding: 40px;
-  border: 1px solid #d0d7de;
-  border-radius: 12px;
-  background: #ffffff;
-  box-shadow: 0 8px 24px rgba(140, 149, 159, 0.2);
 }
 
-.welcome-title {
-  margin: 0 0 8px;
+.page-header {
+  margin-bottom: 32px;
 }
 
-.welcome-description {
-  display: block;
-  margin: 0 0 24px;
+.page-header h1,
+.page-header p,
+.notebook-card h3,
+.notebook-card p {
+  margin-top: 0;
+}
+
+.page-header p,
+.notebook-card p {
   color: #59636e;
+}
+
+.notebook-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notebook-card {
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid #d0d7de;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.notebook-card h3 {
+  overflow-wrap: anywhere;
+}
+
+.notebook-count {
+  margin-bottom: 0;
+  font-size: 0.9rem;
 }
