@@ -104,6 +104,10 @@ Workflows that create or update pull requests with `GITHUB_TOKEN` must explicitl
 
 - Write all project artifacts — including code, comments, docs, issues, PRs, commit messages and UI text — in English, regardless of the language of instructions, issues or comments you receive.
 
+## README accuracy
+
+Keep the README readable, human-friendly and current. After every issue, check whether it still describes the project accurately; update it in that issue's PR when needed.
+
 ## Improving this file
 
 After each task, ask yourself: "What did I have to discover that the next agent shouldn't need to?" If the answer would save time or prevent a mistake, propose an edit to this file in the same PR or in a follow-up issue. Keep it short: delete rules that are no longer true, and keep only rules an agent would otherwise break.
