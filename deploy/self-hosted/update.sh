@@ -9,7 +9,7 @@ health_url=http://127.0.0.1:4173/api/health
 health_attempts=6
 health_delay=10
 
-container_id=$(docker compose -f compose.yml ps -q "$service")
+container_id=$(docker compose -f compose.yml ps -aq "$service")
 if [ -z "$container_id" ]; then
   echo "Parauta is not running; install it with docker compose before scheduling updates." >&2
   exit 1

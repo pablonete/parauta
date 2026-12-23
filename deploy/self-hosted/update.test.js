@@ -20,7 +20,7 @@ async function runUpdater(mode) {
   const docker = `#!/bin/sh
 printf '%s|%s\\n' "$*" "$PARAUTA_IMAGE" >> "$COMMAND_LOG"
 case "$*" in
-  "compose -f compose.yml ps -q parauta") printf 'container-id\\n' ;;
+  "compose -f compose.yml ps -aq parauta") printf 'container-id\\n' ;;
   "inspect --format {{.Image}} container-id") printf 'sha256:old\\n' ;;
   "compose -f compose.yml pull parauta") exit 0 ;;
   "compose -f compose.yml up -d --no-deps parauta")
