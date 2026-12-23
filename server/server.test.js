@@ -42,7 +42,7 @@ test('does not serve files outside the build directory', async () => {
 })
 
 async function withServer(options, callback) {
-  const server = createServer(options)
+  const server = createServer({ accessToken: false, ...options })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   try {
     await callback(`http://127.0.0.1:${server.address().port}`)
@@ -371,5 +371,47 @@ test('a null JSON response from GitHub maps to 502', async () => {
   const fetchImpl = async () => new Response('null', { status: 200 })
   await withApiServer({ tokenProvider: async () => 't', fetchImpl }, async (base) => {
     assert.equal((await fetch(`${base}/api/repos/o/r/issues/3`)).status, 502)
+  })
+})
+
+test('token-backed endpoints require the owner access token', async () => {
+  const { calls, fetchImpl } = fakeGitHub({ 'GET /repos/o/r/issues': [] })
+  const tokenProvider = async () => 't'
+  const options = { tokenProvider, fetchImpl, demo: false, accessToken: 'owner-secret' }
+  await withServer(options, async (base) => {
+    for (const path of ['/api/repos/o/r/issues', '/api/auth/status']) {
+      assert.equal(await rawRequest(base, { path }), 401)
+      assert.equal(
+        await rawRequest(base, { path, headers: { authorization: 'Bearer wrong-secret' } }),
+        401,
+      )
+      assert.equal(
+        await rawRequest(base, { path, headers: { authorization: 'Bearer owner-secret!' } }),
+        401,
+      )
+    }
+    assert.equal(calls.length, 0)
+    const headers = { authorization: 'Bearer owner-secret' }
+    assert.equal(await rawRequest(base, { path: '/api/repos/o/r/issues', headers }), 200)
+    assert.equal(await rawRequest(base, { path: '/api/auth/status', headers }), 200)
+    assert.equal((await fetch(`${base}/api/health`)).status, 200)
+    assert.equal((await fetch(`${base}/api/mode`)).status, 200)
+  })
+})
+
+test('without a configured access token the guard fails closed', async () => {
+  const { calls, fetchImpl } = fakeGitHub({ 'GET /repos/o/r/issues': [] })
+  const options = { tokenProvider: async () => 't', fetchImpl, demo: false, accessToken: '' }
+  await withServer(options, async (base) => {
+    assert.equal(await rawRequest(base, { path: '/api/repos/o/r/issues' }), 503)
+    assert.equal(await rawRequest(base, { path: '/api/auth/status' }), 503)
+    assert.equal(calls.length, 0)
+  })
+})
+
+test('demo mode needs no access token', async () => {
+  await withServer({ demo: true, accessToken: 'owner-secret' }, async (base) => {
+    assert.equal((await fetch(`${base}/api/notebooks`)).status, 200)
+    assert.deepEqual(await (await fetch(`${base}/api/auth/status`)).json(), { authenticated: true })
   })
 })
