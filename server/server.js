@@ -4,7 +4,8 @@ import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 
 import { findNotebook, listNotebooks } from './demo-data.js'
-import { getGitHubToken } from './github-token.js'
+import { createGitHubClient, GitHubApiError } from './github-client.js'
+import { getGitHubToken, GitHubTokenError } from './github-token.js'
 
 const directory = path.dirname(fileURLToPath(import.meta.url))
 const distDirectory = path.resolve(directory, '../dist')
@@ -14,12 +15,168 @@ function sendJson(response, status, body) {
   response.end(JSON.stringify(body))
 }
 
+class RequestError extends Error {
+  constructor(status, message) {
+    super(message)
+    this.status = status
+  }
+}
+
+async function readJsonBody(request) {
+  const chunks = []
+  let size = 0
+  for await (const chunk of request) {
+    size += chunk.length
+    if (size <= 1_000_000) chunks.push(chunk)
+  }
+  // The body is drained first so the client receives the response cleanly.
+  if (size > 1_000_000) throw new RequestError(413, 'Request body too large')
+  let parsed
+  try {
+    parsed = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+  } catch {
+    throw new RequestError(400, 'Invalid JSON body')
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new RequestError(400, 'Body must be a JSON object')
+  }
+  return parsed
+}
+
+const defaultAllowedHosts = ['localhost', '127.0.0.1', '[::1]']
+
+// PARAUTA_ALLOWED_HOSTS is a comma-separated list of hostnames (any port) or
+// host:port pairs (exact match). Empty entries are ignored.
+function parseAllowedHosts(value) {
+  const hosts = (value ?? '')
+    .split(',')
+    .map((host) => host.trim().toLowerCase())
+    .filter(Boolean)
+  return hosts.length > 0 ? hosts : defaultAllowedHosts
+}
+
+function isHostAllowed(host, allowedHosts) {
+  const normalized = host.toLowerCase()
+  return (
+    allowedHosts.includes(normalized) ||
+    allowedHosts.includes(normalized.replace(/:\d+$/, ''))
+  )
+}
+
+// Blocks DNS rebinding (unexpected Host) and cross-site writes (foreign
+// Origin, non-JSON content type that skips CORS preflight).
+function checkApiRequest(request, allowedHosts) {
+  const host = request.headers.host ?? ''
+  if (!isHostAllowed(host, allowedHosts)) {
+    return { status: 403, error: 'Host not allowed' }
+  }
+  if (request.method === 'POST') {
+    const origin = request.headers.origin
+    if (origin !== undefined) {
+      let originHost = null
+      try {
+        originHost = new URL(origin).host
+      } catch {
+        // Treated as foreign below.
+      }
+      if (originHost?.toLowerCase() !== host.toLowerCase()) {
+        return { status: 403, error: 'Cross-origin requests are not allowed' }
+      }
+    }
+    const contentType = (request.headers['content-type'] ?? '')
+      .split(';')[0]
+      .trim()
+      .toLowerCase()
+    if (contentType !== 'application/json') {
+      return { status: 415, error: 'Content-Type must be application/json' }
+    }
+  }
+  return null
+}
+
+const repoRoute =
+  /^\/api\/repos\/([\w.-]+)\/([\w.-]+)\/issues(?:\/(\d+)(\/comments)?)?$/
+
+async function handleGitHubApi(request, response, github, url) {
+  const match = repoRoute.exec(url.pathname)
+  if (!match) return false
+  const [, owner, repo, number, comments] = match
+
+  try {
+    const method = request.method
+    if (!number && method === 'GET') {
+      const state = url.searchParams.get('state') ?? 'open'
+      if (!['open', 'closed', 'all'].includes(state)) {
+        sendJson(response, 400, { error: 'Invalid state' })
+        return true
+      }
+      sendJson(response, 200, await github.listIssues(owner, repo, { state }))
+    } else if (!number && method === 'POST') {
+      const { title, body } = await readJsonBody(request)
+      if (typeof title !== 'string' || !title.trim()) {
+        sendJson(response, 400, { error: 'title is required' })
+        return true
+      }
+      sendJson(
+        response,
+        201,
+        await github.createIssue(owner, repo, {
+          title,
+          body: typeof body === 'string' ? body : undefined,
+        }),
+      )
+    } else if (number && !comments && method === 'GET') {
+      sendJson(response, 200, await github.getIssue(owner, repo, number))
+    } else if (number && comments && method === 'GET') {
+      sendJson(response, 200, await github.listComments(owner, repo, number))
+    } else if (number && comments && method === 'POST') {
+      const { body } = await readJsonBody(request)
+      if (typeof body !== 'string' || !body.trim()) {
+        sendJson(response, 400, { error: 'body is required' })
+        return true
+      }
+      sendJson(
+        response,
+        201,
+        await github.createComment(owner, repo, number, body),
+      )
+    } else {
+      response.writeHead(405)
+      response.end()
+    }
+  } catch (error) {
+    if (error instanceof RequestError) {
+      sendJson(response, error.status, { error: error.message })
+    } else if (error instanceof GitHubApiError) {
+      const status = [401, 404].includes(error.status) ? error.status : 502
+      sendJson(response, status, { error: error.message })
+    } else if (error instanceof GitHubTokenError) {
+      sendJson(response, 401, { error: error.message })
+    } else {
+      console.error(`Unhandled error: ${error?.name}`)
+      sendJson(response, 500, { error: 'Internal error' })
+    }
+  }
+  return true
+}
+
 // Demo mode serves synthetic data and never asks for a GitHub token.
 export function createServer({
   tokenProvider = getGitHubToken,
+  fetchImpl = fetch,
   demo = process.env.PARAUTA_DEMO === '1',
+  allowedHosts = parseAllowedHosts(process.env.PARAUTA_ALLOWED_HOSTS),
 } = {}) {
+  const github = createGitHubClient({ tokenProvider, fetchImpl })
   return http.createServer(async (request, response) => {
+    let url
+    try {
+      url = new URL(request.url, 'http://localhost')
+    } catch {
+      sendJson(response, 400, { error: 'Invalid URL' })
+      return
+    }
+
     if (request.url === '/api/mode') {
       sendJson(response, 200, { demo })
       return
@@ -28,6 +185,19 @@ export function createServer({
     if (request.url === '/api/auth/status' && demo) {
       sendJson(response, 200, { authenticated: true })
       return
+    }
+
+    if (url.pathname.startsWith('/api/repos/')) {
+      if (demo) {
+        sendJson(response, 501, { error: 'GitHub endpoints are not available in demo mode.' })
+        return
+      }
+      const rejection = checkApiRequest(request, allowedHosts)
+      if (rejection) {
+        sendJson(response, rejection.status, { error: rejection.error })
+        return
+      }
+      if (await handleGitHubApi(request, response, github, url)) return
     }
 
     const pathname = request.url.split('?')[0]

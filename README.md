@@ -55,6 +55,8 @@ npm run dev:server
 
 Set `PARAUTA_DEMO=1` to run in demo mode: the server serves synthetic notebooks, issues and comments (under `/api/notebooks`) and needs no GitHub token. E2E tests and the public sample deployment use it.
 
+The GitHub endpoints under `/api/repos/:owner/:repo/issues` only answer requests whose `Host` header is allowed: `localhost`, `127.0.0.1` and `[::1]` by default. When serving under another name, set `PARAUTA_ALLOWED_HOSTS` to a comma-separated list of hostnames (any port) or `host:port` pairs, for example `PARAUTA_ALLOWED_HOSTS=parauta.example.com`. POST requests must send `Content-Type: application/json` and a same-origin `Origin`, if any.
+
 ## Verification
 
 Run the complete local verification suite:

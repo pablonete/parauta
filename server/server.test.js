@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import http from 'node:http'
 import test from 'node:test'
 
 import { createTokenProvider, GitHubTokenError } from './github-token.js'
@@ -123,5 +124,249 @@ test('malformed notebook URLs do not crash the server', async () => {
     assert.equal((await fetch(`${base}/api/notebooks/%`)).status, 400)
     assert.equal((await fetch(`${base}/api/notebooksfoo`)).status, 404)
     assert.equal((await fetch(`${base}/api/health`)).status, 200)
+  })
+})
+
+function withApiServer(options, callback) {
+  return withServer({ demo: false, ...options }, callback)
+}
+
+const jsonHeaders = { 'content-type': 'application/json' }
+
+function fakeGitHub(routes) {
+  const calls = []
+  const fetchImpl = async (url, options) => {
+    calls.push({ url, options })
+    const key = `${options.method} ${new URL(url).pathname}`
+    const result = routes[key]
+    if (!result) return new Response('{}', { status: 404 })
+    return new Response(JSON.stringify(result), { status: 200 })
+  }
+  return { calls, fetchImpl }
+}
+
+test('lists issues without pull requests and without exposing the token', async () => {
+  const { calls, fetchImpl } = fakeGitHub({
+    'GET /repos/o/r/issues': [
+      { number: 1, title: 'A', body: null, state: 'open', user: { login: 'u' }, comments: 2 },
+      { number: 2, title: 'PR', pull_request: {} },
+    ],
+  })
+  const tokenProvider = async () => 'secret-token'
+  await withApiServer({ tokenProvider, fetchImpl }, async (base) => {
+    const response = await fetch(`${base}/api/repos/o/r/issues`)
+    const text = await response.text()
+    const issues = JSON.parse(text)
+    assert.equal(issues.length, 1)
+    assert.equal(issues[0].title, 'A')
+    assert.equal(issues[0].body, '')
+    assert.equal(issues[0].commentCount, 2)
+    assert.ok(!text.includes('secret-token'))
+    assert.equal(calls[0].options.headers.authorization, 'Bearer secret-token')
+  })
+})
+
+test('creates a comment through the GitHub API', async () => {
+  const { calls, fetchImpl } = fakeGitHub({
+    'POST /repos/o/r/issues/3/comments': { id: 9, body: 'hi', user: { login: 'u' } },
+  })
+  await withApiServer({ tokenProvider: async () => 't', fetchImpl }, async (base) => {
+    const response = await fetch(`${base}/api/repos/o/r/issues/3/comments`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ body: 'hi' }),
+    })
+    assert.equal(response.status, 201)
+    assert.equal((await response.json()).id, 9)
+    assert.deepEqual(JSON.parse(calls[0].options.body), { body: 'hi' })
+
+    const empty = await fetch(`${base}/api/repos/o/r/issues/3/comments`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ body: ' ' }),
+    })
+    assert.equal(empty.status, 400)
+  })
+})
+
+test('maps missing token and GitHub errors to HTTP statuses', async () => {
+  const { fetchImpl } = fakeGitHub({})
+  const failing = async () => {
+    throw new GitHubTokenError('No GitHub token available.')
+  }
+  await withApiServer({ tokenProvider: failing, fetchImpl }, async (base) => {
+    assert.equal((await fetch(`${base}/api/repos/o/r/issues`)).status, 401)
+  })
+  await withApiServer({ tokenProvider: async () => 't', fetchImpl }, async (base) => {
+    assert.equal((await fetch(`${base}/api/repos/o/r/issues/5`)).status, 404)
+  })
+})
+
+function rawRequest(base, { method = 'GET', path, headers = {}, body }) {
+  return new Promise((resolve, reject) => {
+    const url = new URL(base)
+    const request = http.request(
+      { host: url.hostname, port: url.port, method, path, headers },
+      (response) => {
+        response.resume()
+        response.on('end', () => resolve(response.statusCode))
+      },
+    )
+    request.on('error', reject)
+    request.end(body)
+  })
+}
+
+test('a malformed request path does not crash the server', async () => {
+  await withApiServer({}, async (base) => {
+    assert.equal(await rawRequest(base, { path: '//' }), 400)
+    assert.equal((await fetch(`${base}/api/health`)).status, 200)
+  })
+})
+
+test('rejects cross-site writes and unexpected hosts', async () => {
+  const { calls, fetchImpl } = fakeGitHub({
+    'POST /repos/o/r/issues/3/comments': { id: 9 },
+    'GET /repos/o/r/issues': [],
+  })
+  await withApiServer({ tokenProvider: async () => 't', fetchImpl }, async (base) => {
+    const path = '/api/repos/o/r/issues/3/comments'
+    const body = JSON.stringify({ body: 'hi' })
+    const post = (headers) => rawRequest(base, { method: 'POST', path, headers, body })
+
+    assert.equal(await post({ 'content-type': 'text/plain' }), 415)
+    assert.equal(
+      await post({ ...jsonHeaders, origin: 'https://evil.example' }),
+      403,
+    )
+    assert.equal(await post({ ...jsonHeaders, host: 'evil.example' }), 403)
+    assert.equal(
+      await rawRequest(base, {
+        path: '/api/repos/o/r/issues',
+        headers: { host: 'evil.example' },
+      }),
+      403,
+    )
+    assert.equal(calls.length, 0)
+    assert.equal(await post({ ...jsonHeaders, origin: base }), 201)
+  })
+})
+
+test('allowed hosts are configurable', async () => {
+  const { fetchImpl } = fakeGitHub({ 'GET /repos/o/r/issues': [] })
+  await withApiServer(
+    { tokenProvider: async () => 't', fetchImpl, allowedHosts: ['parauta.example.com'] },
+    async (base) => {
+      const path = '/api/repos/o/r/issues'
+      assert.equal(await rawRequest(base, { path }), 403)
+      assert.equal(
+        await rawRequest(base, { path, headers: { host: 'parauta.example.com' } }),
+        200,
+      )
+    },
+  )
+})
+
+test('maps request and GitHub failures to the documented statuses', async () => {
+  const post = (base, body, path = '/api/repos/o/r/issues/3/comments') =>
+    fetch(`${base}${path}`, { method: 'POST', headers: jsonHeaders, body })
+  const ok = { tokenProvider: async () => 't', fetchImpl: fakeGitHub({}).fetchImpl }
+
+  await withApiServer(ok, async (base) => {
+    assert.equal((await post(base, 'null')).status, 400)
+    assert.equal((await post(base, '{bad')).status, 400)
+    assert.equal((await post(base, JSON.stringify({ body: 'x'.repeat(1_100_000) }))).status, 413)
+    assert.equal((await post(base, '{}', '/api/repos/o/r/issues')).status, 400)
+    assert.equal((await fetch(`${base}/api/repos/o/r/issues/3`, { method: 'DELETE' })).status, 405)
+    assert.equal((await fetch(`${base}/api/repos/o/r/issues?state=bogus`)).status, 400)
+  })
+
+  const unreachable = async () => {
+    throw new TypeError('fetch failed')
+  }
+  await withApiServer({ ...ok, fetchImpl: unreachable }, async (base) => {
+    assert.equal((await fetch(`${base}/api/repos/o/r/issues`)).status, 502)
+  })
+
+  const notJson = async () => new Response('<html>', { status: 200 })
+  await withApiServer({ ...ok, fetchImpl: notJson }, async (base) => {
+    assert.equal((await fetch(`${base}/api/repos/o/r/issues`)).status, 502)
+  })
+})
+
+test('follows pagination, reads and creates issues, filters state', async () => {
+  const seen = []
+  const fetchImpl = async (url, options) => {
+    const parsed = new URL(url)
+    seen.push(`${options.method} ${parsed.pathname}${parsed.search}`)
+    if (parsed.searchParams.get('page') === '2') {
+      return new Response(JSON.stringify([{ number: 2, title: 'B' }]), { status: 200 })
+    }
+    if (parsed.pathname === '/repos/o/r/issues' && options.method === 'GET') {
+      return new Response(JSON.stringify([{ number: 1, title: 'A' }]), {
+        status: 200,
+        headers: {
+          link: '<https://api.github.com/repos/o/r/issues?state=all&per_page=100&page=2>; rel="next"',
+        },
+      })
+    }
+    if (parsed.pathname === '/repos/o/r/issues/7') {
+      return new Response(JSON.stringify({ number: 7, pull_request: {} }), { status: 200 })
+    }
+    if (parsed.pathname === '/repos/o/r/issues/4/comments') {
+      return new Response(JSON.stringify([{ id: 1, body: 'c' }]), { status: 200 })
+    }
+    return new Response(JSON.stringify({ number: 8, title: 'New' }), { status: 200 })
+  }
+  await withApiServer({ tokenProvider: async () => 't', fetchImpl }, async (base) => {
+    const list = await (await fetch(`${base}/api/repos/o/r/issues?state=all`)).json()
+    assert.deepEqual(list.map((issue) => issue.number), [1, 2])
+    assert.ok(seen[0].includes('state=all'))
+    assert.equal((await fetch(`${base}/api/repos/o/r/issues/7`)).status, 404)
+    const comments = await (await fetch(`${base}/api/repos/o/r/issues/4/comments`)).json()
+    assert.equal(comments[0].body, 'c')
+    const created = await fetch(`${base}/api/repos/o/r/issues`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ title: 'New' }),
+    })
+    assert.equal(created.status, 201)
+    assert.equal((await created.json()).title, 'New')
+  })
+})
+
+test('demo mode never reaches the token provider or GitHub', async () => {
+  const forbidden = async () => {
+    throw new Error('must not be called in demo mode')
+  }
+  await withServer({ demo: true, tokenProvider: forbidden, fetchImpl: forbidden }, async (base) => {
+    const path = '/api/repos/o/r/issues'
+    assert.equal((await fetch(`${base}${path}`)).status, 501)
+    const post = await fetch(`${base}${path}/3/comments`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ body: 'hi' }),
+    })
+    assert.equal(post.status, 501)
+  })
+})
+
+test('allowed hosts ignore empty entries and match host:port entries', async () => {
+  const { fetchImpl } = fakeGitHub({ 'GET /repos/o/r/issues': [] })
+  const path = '/api/repos/o/r/issues'
+  await withApiServer(
+    { tokenProvider: async () => 't', fetchImpl, allowedHosts: ['a.example.com:8080'] },
+    async (base) => {
+      const get = (host) => rawRequest(base, { path, headers: { host } })
+      assert.equal(await get('a.example.com:8080'), 200)
+      assert.equal(await get('a.example.com:9999'), 403)
+    },
+  )
+})
+
+test('a null JSON response from GitHub maps to 502', async () => {
+  const fetchImpl = async () => new Response('null', { status: 200 })
+  await withApiServer({ tokenProvider: async () => 't', fetchImpl }, async (base) => {
+    assert.equal((await fetch(`${base}/api/repos/o/r/issues/3`)).status, 502)
   })
 })
