@@ -112,6 +112,45 @@ describe('App', () => {
     renderApp()
     expect(await screen.findByRole('alert')).toHaveTextContent('rate limit')
   })
+
+  it('opens a notebook and shows its open issues as pages, newest first', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => [{ id: 'demo/a', name: 'Alpha', description: null, issueCount: 3 }],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => [
+            { number: 1, title: 'Older', state: 'open', labels: [], assignee: null, updatedAt: '2026-01-01T00:00:00Z' },
+            {
+              number: 2,
+              title: 'Newer',
+              state: 'open',
+              labels: [{ name: 'bug', color: 'd73a4a' }],
+              assignee: { login: 'sam', avatarUrl: null },
+              updatedAt: '2026-02-01T00:00:00Z',
+            },
+            { number: 3, title: 'Done', state: 'closed', labels: [], assignee: null, updatedAt: '2026-03-01T00:00:00Z' },
+        ]
+      })
+    vi.stubGlobal('fetch', fetchMock)
+    renderApp()
+    await userEvent.click(await screen.findByRole('button', { name: 'Alpha' }))
+
+    const titles = (await screen.findAllByRole('heading', { level: 3 })).map((item) => item.textContent)
+    expect(titles).toEqual(['Newer', 'Older'])
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/notebooks/demo/a/issues')
+    expect(screen.getByText('#2')).toBeInTheDocument()
+    expect(screen.getByText('bug')).toBeInTheDocument()
+    expect(screen.getByText('sam')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: '← Notebooks' }))
+    expect(await screen.findByRole('heading', { name: 'Notebooks' })).toBeInTheDocument()
+  })
 })
 
 describe('hiding and adding notebooks', () => {

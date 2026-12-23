@@ -49,3 +49,15 @@ test('hides a notebook and adds one by URL', async ({ page }) => {
   )
   expect(overflow).toBe(false)
 })
+
+test('opens a notebook and shows its pages', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Order compost for the beds' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Plant the tomatoes' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Fix the watering schedule' })).toHaveCount(0)
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth,
+  )
+  expect(overflow).toBe(false)
+})
