@@ -1,6 +1,9 @@
+// @vitest-environment node
+
 import assert from 'node:assert/strict'
 import http from 'node:http'
-import test from 'node:test'
+
+import { test } from 'vitest'
 
 import { createTokenProvider, GitHubTokenError } from './github-token.js'
 import { createServer } from './server.js'
