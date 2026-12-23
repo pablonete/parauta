@@ -1,0 +1,54 @@
+name: CI stacked
+
+# Tests a PR on top of the PRs that are about to merge ahead of it, so that
+# sequential squash merges and deploys don't break each other.
+# The coordinator dispatches it before merging, listing the PRs in merge order.
+# It is deliberately not a required check: the regular `verify` job stays the gate.
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Number of the PR to test
+        required: true
+      ahead:
+        description: Comma-separated numbers of the PRs merging before it, in merge order
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-stacked-${{ inputs.pr }}
+  cancel-in-progress: true
+
+jobs:
+  verify-stacked:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Merge the PRs ahead, then the PR under test, onto main
+        env:
+          PR: ${{ inputs.pr }}
+          AHEAD: ${{ inputs.ahead }}
+        run: |
+          set -euo pipefail
+          [[ "$PR" =~ ^[0-9]+$ ]] || { echo "Invalid pr: $PR"; exit 1; }
+          [[ "$AHEAD" =~ ^[0-9]+(,[0-9]+)*$ ]] || { echo "Invalid ahead list: $AHEAD"; exit 1; }
+          git config user.name "ci-stacked"
+          git config user.email "ci-stacked@users.noreply.github.com"
+          git checkout --detach origin/main
+          for n in ${AHEAD//,/ } "$PR"; do
+            git fetch origin "refs/pull/$n/head:refs/stacked/$n"
+            git merge --no-edit "refs/stacked/$n"
+          done
+          git log --oneline --graph -n 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run verify
