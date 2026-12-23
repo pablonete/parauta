@@ -20,4 +20,4 @@ export function trackFlakyTests(input: {
   repo: string;
   runUrl: string;
   ref: string;
-}): Promise<{ title: string; number: number; action: "created" | "commented" }[]>;
+}): Promise<{ title: string; number: number; action: "created" | "commented" | "skipped" }[]>;
