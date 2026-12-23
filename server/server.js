@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto'
 import http from 'node:http'
 import path from 'node:path'
 import { readFile } from 'node:fs/promises'
@@ -94,6 +95,27 @@ function checkApiRequest(request, allowedHosts) {
   return null
 }
 
+// A self-hosted instance acts with the owner's GitHub token, so non-demo
+// requests to token-backed endpoints must carry PARAUTA_ACCESS_TOKEN as a
+// bearer token. Without a configured token the guard fails closed. Passing
+// `false` disables it (tests only).
+function checkAccess(request, accessToken) {
+  if (accessToken === false) return null
+  if (!accessToken) {
+    return {
+      status: 503,
+      error: 'Access token not configured. Set PARAUTA_ACCESS_TOKEN.',
+    }
+  }
+  const match = /^Bearer (.+)$/.exec(request.headers.authorization ?? '')
+  const given = Buffer.from(match?.[1] ?? '')
+  const expected = Buffer.from(accessToken)
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
+    return { status: 401, error: 'Access token required' }
+  }
+  return null
+}
+
 const repoRoute =
   /^\/api\/repos\/([\w.-]+)\/([\w.-]+)\/issues(?:\/(\d+)(\/comments)?)?$/
 
@@ -166,6 +188,7 @@ export function createServer({
   fetchImpl = fetch,
   demo = process.env.PARAUTA_DEMO === '1',
   allowedHosts = parseAllowedHosts(process.env.PARAUTA_ALLOWED_HOSTS),
+  accessToken = process.env.PARAUTA_ACCESS_TOKEN,
 } = {}) {
   const github = createGitHubClient({ tokenProvider, fetchImpl })
   return http.createServer(async (request, response) => {
@@ -195,6 +218,11 @@ export function createServer({
       const rejection = checkApiRequest(request, allowedHosts)
       if (rejection) {
         sendJson(response, rejection.status, { error: rejection.error })
+        return
+      }
+      const denied = checkAccess(request, accessToken)
+      if (denied) {
+        sendJson(response, denied.status, { error: denied.error })
         return
       }
       if (await handleGitHubApi(request, response, github, url)) return
@@ -242,6 +270,11 @@ export function createServer({
     }
 
     if (request.url === '/api/auth/status') {
+      const denied = checkAccess(request, accessToken)
+      if (denied) {
+        sendJson(response, denied.status, { error: denied.error })
+        return
+      }
       let authenticated = true
       try {
         await tokenProvider()
@@ -297,6 +330,9 @@ export function createServer({
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT ?? 4173)
+  if (process.env.PARAUTA_DEMO !== '1' && !process.env.PARAUTA_ACCESS_TOKEN) {
+    console.warn('PARAUTA_ACCESS_TOKEN is not set: token-backed endpoints are disabled.')
+  }
   createServer().listen(port, '127.0.0.1', () => {
     console.log(`Parauta server listening on http://127.0.0.1:${port}`)
   })
