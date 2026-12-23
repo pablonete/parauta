@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 const API_BASE = 'https://api.github.com'
 const REQUEST_TIMEOUT_MS = 15_000
 const MAX_PAGES = 10
+const PAGE_SIZE = 100
 const MAX_CACHE_ENTRIES = 500
 const MAX_RETRY_AFTER_S = 3600
 
@@ -69,7 +70,8 @@ export function createGitHubClient({
         ? `${createHash('sha256').update(token).digest('hex')} ${path}`
         : null
     const cached = cacheKey ? cache.get(cacheKey) : undefined
-    if (now() < blockedUntil && !cached) {
+    if (now() < blockedUntil) {
+      if (cached) return { data: cached.data, next: cached.next }
       throw new GitHubRateLimitError(Math.ceil((blockedUntil - now()) / 1000))
     }
     let response
@@ -117,7 +119,11 @@ export function createGitHubClient({
     }
     const next = nextPagePath(response)
     const etag = response.headers?.get?.('etag')
-    if (cacheKey && etag) remember(cacheKey, { etag, data, next })
+    // The ETag doesn't cover the Link header, so a full last page could hide
+    // a page 2 created later.
+    const fullLastPage =
+      Array.isArray(data) && data.length >= PAGE_SIZE && !next
+    if (cacheKey && etag && !fullLastPage) remember(cacheKey, { etag, data, next })
     return { data, next }
   }
 
@@ -146,7 +152,7 @@ export function createGitHubClient({
   return {
     async listIssues(owner, repo, { state = 'open' } = {}) {
       const issues = await requestAll(
-        `${repoPath(owner, repo)}/issues?state=${encodeURIComponent(state)}&per_page=100`,
+        `${repoPath(owner, repo)}/issues?state=${encodeURIComponent(state)}&per_page=${PAGE_SIZE}`,
       )
       // The issues endpoint also returns pull requests.
       return issues.filter((issue) => !issue.pull_request).map(toIssue)
@@ -169,7 +175,7 @@ export function createGitHubClient({
     },
     async listComments(owner, repo, number) {
       const comments = await requestAll(
-        `${repoPath(owner, repo)}/issues/${number}/comments?per_page=100`,
+        `${repoPath(owner, repo)}/issues/${number}/comments?per_page=${PAGE_SIZE}`,
       )
       return comments.map(toComment)
     },
