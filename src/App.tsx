@@ -272,6 +272,59 @@ function PageMeta({ page }: { page: Page }) {
   )
 }
 
+const REPLY_MIN_HEIGHT = 80
+const REPLY_DEFAULT_HEIGHT = 96
+
+function ReplyInput() {
+  const [height, setHeight] = useState(REPLY_DEFAULT_HEIGHT)
+  const [text, setText] = useState('')
+  const maxHeight = () => Math.round(window.innerHeight * 0.5)
+  const clamp = (value: number) => Math.min(Math.max(value, REPLY_MIN_HEIGHT), Math.max(REPLY_MIN_HEIGHT, maxHeight()))
+  const startDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    const startY = event.clientY
+    const startHeight = height
+    const target = event.currentTarget
+    target.setPointerCapture(event.pointerId)
+    const move = (moveEvent: PointerEvent) => setHeight(clamp(startHeight + startY - moveEvent.clientY))
+    const stop = () => {
+      target.removeEventListener('pointermove', move)
+      target.removeEventListener('pointerup', stop)
+      target.removeEventListener('pointercancel', stop)
+    }
+    target.addEventListener('pointermove', move)
+    target.addEventListener('pointerup', stop)
+    target.addEventListener('pointercancel', stop)
+  }
+  const onHandleKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'ArrowUp') setHeight((value) => clamp(value + 24))
+    else if (event.key === 'ArrowDown') setHeight((value) => clamp(value - 24))
+    else return
+    event.preventDefault()
+  }
+  return (
+    <div className="reply-dock" style={{ '--reply-height': `${height}px` } as React.CSSProperties}>
+      <div
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Resize reply input"
+        aria-valuemin={REPLY_MIN_HEIGHT}
+        aria-valuenow={height}
+        tabIndex={0}
+        className="reply-handle"
+        onPointerDown={startDrag}
+        onKeyDown={onHandleKey}
+      />
+      <textarea
+        aria-label="Reply"
+        className="reply-input"
+        placeholder="Write a reply…"
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+      />
+    </div>
+  )
+}
+
 function PageView({
   notebook,
   notebooks,
@@ -515,6 +568,7 @@ function PageView({
           page.body?.trim() || 'No description.'
         )}
       </div>
+      <ReplyInput />
     </article>
   )
 }

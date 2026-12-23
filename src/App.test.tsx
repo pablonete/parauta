@@ -232,6 +232,15 @@ describe('App', () => {
     expect(screen.getByText('No description.')).toBeInTheDocument()
     expect(historySummary.closest('details')).not.toHaveAttribute('open')
 
+    const reply = screen.getByRole('textbox', { name: 'Reply' })
+    await userEvent.type(reply, 'Thanks')
+    expect(reply).toHaveValue('Thanks')
+    const handle = screen.getByRole('separator', { name: 'Resize reply input' })
+    expect(handle).toHaveAttribute('aria-valuenow', '96')
+    handle.focus()
+    await userEvent.keyboard('{ArrowUp}')
+    expect(handle).toHaveAttribute('aria-valuenow', '120')
+
     await userEvent.click(screen.getByRole('button', { name: '← Pages' }))
     await userEvent.click(screen.getByRole('button', { name: '← Notebooks' }))
     expect(await screen.findByRole('heading', { name: 'Notebooks' })).toBeInTheDocument()
