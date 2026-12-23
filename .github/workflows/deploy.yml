@@ -1,0 +1,120 @@
+name: Deploy sample instance
+
+# Deploys a commit that passed CI on main, in demo mode, to Cloudflare.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  deployments: write
+
+# One deploy at a time, every run queued (up to the maximum) instead of a newer
+# pending run replacing an older one. Queue order is the order CI finished, not
+# merge order, so the order check below decides what is actually deployed.
+concurrency:
+  group: deploy-sample
+  queue: max
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' }}
+    runs-on: ubuntu-latest
+    env:
+      SAMPLE_URL: ${{ vars.SAMPLE_URL }}
+      TARGET_SHA: ${{ github.event.workflow_run.head_sha }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check deployment configuration
+        id: config
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ] || [ -z "$SAMPLE_URL" ]; then
+            echo "Secrets CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID and variable SAMPLE_URL are required; skipping deploy."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+      # Runs finish in any order (re-runs, slower CI), so merge order is enforced
+      # here, inside the serialized job: never deploy a commit that is not newer
+      # than the last successfully deployed one. If "Record deployment" fails after
+      # a deploy, the comparison uses an older commit until the next success.
+      - name: Skip commits older than the deployed one
+        id: order
+        if: steps.config.outputs.configured == 'true'
+        run: |
+          # Assigned first so an API failure fails the step instead of skipping the check.
+          ids=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=sample&per_page=20" --jq '.[].id')
+          last=""
+          for id in $ids; do
+            state=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses?per_page=1" --jq '.[0].state // ""')
+            if [ "$state" = "success" ]; then
+              last=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id" --jq .sha)
+              break
+            fi
+          done
+          deploy=true
+          if [ -n "$last" ]; then
+            relation=$(gh api "repos/$GITHUB_REPOSITORY/compare/$last...$TARGET_SHA" --jq .status)
+            echo "Last deployed $last, target $TARGET_SHA: $relation"
+            if [ "$relation" = "behind" ] || [ "$relation" = "identical" ]; then
+              echo "Target is not newer than the deployed commit; skipping."
+              deploy=false
+            fi
+          fi
+          echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.order.outputs.deploy == 'true'
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        if: steps.order.outputs.deploy == 'true'
+        with:
+          node-version: 22
+          cache: npm
+      - name: Build
+        if: steps.order.outputs.deploy == 'true'
+        run: |
+          npm ci
+          npm run build
+      - name: Deploy
+        if: steps.order.outputs.deploy == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4.177.0 deploy
+      - name: Health check
+        id: health
+        if: steps.order.outputs.deploy == 'true'
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            if curl --fail --silent --show-error --max-time 10 "${SAMPLE_URL%/}/api/health" | grep -q '"status":"ok"'; then
+              echo "Healthy"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "Health check failed"
+          exit 1
+      - name: Roll back
+        if: ${{ failure() && steps.health.outcome == 'failure' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if ! npx --yes wrangler@4.177.0 rollback --message "Automatic rollback, health check failed"; then
+            echo "::error::Rollback failed. This is expected on the very first deploy, which has no previous version. Fix the instance manually."
+            exit 1
+          fi
+      - name: Record deployment
+        if: ${{ steps.health.outcome == 'success' }}
+        run: |
+          id=$(jq -n --arg ref "$TARGET_SHA" '{ref: $ref, environment: "sample", auto_merge: false, required_contexts: [], description: "Sample instance"}' \
+            | gh api "repos/$GITHUB_REPOSITORY/deployments" --input - --jq .id)
+          gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" -f state=success -f environment_url="$SAMPLE_URL" >/dev/null

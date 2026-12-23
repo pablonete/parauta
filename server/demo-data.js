@@ -52,3 +52,23 @@ export function listNotebooks() {
 export function findNotebook(id) {
   return demoNotebooks.find((notebook) => notebook.id === id)
 }
+
+// Resolves a demo `/api/notebooks/...` path (already split into decoded
+// segments) to a status and JSON body. Shared by the Node server and the Worker.
+export function resolveDemoNotebookRequest(segments) {
+  if (segments.length === 0) return { status: 200, body: listNotebooks() }
+  const notebook = findNotebook(`${segments[0]}/${segments[1]}`)
+  if (!notebook) return { status: 404, body: { error: 'Notebook not found' } }
+  const rest = segments.slice(2)
+  if (rest.length === 0) {
+    return {
+      status: 200,
+      body: { ...notebook, issues: notebook.issues.map(({ comments: _comments, ...issue }) => issue) },
+    }
+  }
+  if (rest[0] === 'issues' && rest.length === 2) {
+    const issue = notebook.issues.find((item) => String(item.number) === rest[1])
+    if (issue) return { status: 200, body: issue }
+  }
+  return { status: 404, body: { error: 'Not found' } }
+}
