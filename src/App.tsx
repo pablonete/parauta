@@ -315,6 +315,10 @@ function PageView({
 
   useEffect(() => {
     if (!commentsPanelOpen) return
+    const previousBodyOverflow = document.body.style.overflow
+    const previousDocumentOverflow = document.documentElement.style.overflow
+    document.body.style.overflow = 'hidden'
+    document.documentElement.style.overflow = 'hidden'
     commentsPanelRef.current?.focus()
     const handlePanelKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -334,6 +338,12 @@ function PageView({
         }
         const first = focusable[0]
         const last = focusable[focusable.length - 1]
+        if (!panel.contains(document.activeElement)) {
+          event.preventDefault()
+          const target = event.shiftKey ? last : first
+          target.focus()
+          return
+        }
         if (event.shiftKey && (document.activeElement === first || document.activeElement === panel)) {
           event.preventDefault()
           last.focus()
@@ -344,7 +354,11 @@ function PageView({
       }
     }
     window.addEventListener('keydown', handlePanelKeyDown)
-    return () => window.removeEventListener('keydown', handlePanelKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handlePanelKeyDown)
+      document.body.style.overflow = previousBodyOverflow
+      document.documentElement.style.overflow = previousDocumentOverflow
+    }
   }, [commentsPanelOpen])
 
   const closeCommentsPanel = () => {
@@ -456,7 +470,9 @@ function PageView({
                 <Heading as="h3" className="comments-panel-title">
                   Comments{commentCount}
                 </Heading>
-                <Button size="small" onClick={closeCommentsPanel}>Close comments</Button>
+                <Button className="comments-panel-close" onClick={closeCommentsPanel}>
+                  Close comments
+                </Button>
               </header>
               {commentsState.status === 'loading' && (
                 <p role="status">Loading comments…</p>

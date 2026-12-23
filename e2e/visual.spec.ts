@@ -23,3 +23,12 @@ test('page view', async ({ page }) => {
   await expect(page.getByText('History (2 comments)')).toBeVisible()
   await expect(page).toHaveScreenshot('page-view.png', { fullPage: true })
 })
+
+test('comments panel', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+  await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
+  await page.getByRole('button', { name: 'Comments (2)' }).click()
+  await expect(page.getByRole('dialog', { name: 'Comments panel' })).toBeVisible()
+  await expect(page).toHaveScreenshot('comments-panel.png', { fullPage: true })
+})

@@ -354,6 +354,52 @@ describe('App', () => {
     expect(screen.queryByRole('dialog', { name: 'Comments panel' })).not.toBeInTheDocument()
     expect(trigger).toHaveFocus()
   })
+
+  it('keeps focus inside the comments panel when a retry replaces its button', async () => {
+    let commentRequests = 0
+    const jsonHeaders = new Headers({ 'content-type': 'application/json' })
+    const answers: Record<string, unknown> = {
+      '/api/notebooks': [{ id: 'demo/a', name: 'Alpha', description: null, issueCount: 1 }],
+      '/api/notebooks/demo/a/issues': [
+        { number: 2, title: 'Newer', state: 'open', body: 'Description.', labels: [], assignee: null, updatedAt: '2026-02-01T00:00:00Z' },
+      ],
+      '/api/notebooks/demo/a/issues/2/comments': [
+        { id: 21, author: 'sam', body: 'A note.', createdAt: '2026-02-02T00:00:00Z' },
+      ],
+    }
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/comments') && commentRequests++ === 0) {
+        return {
+          ok: false,
+          status: 500,
+          headers: jsonHeaders,
+          json: async () => ({}),
+        }
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: jsonHeaders,
+        json: async () => answers[url] ?? [],
+      }
+    }))
+    renderApp()
+    await userEvent.click(await screen.findByRole('button', { name: 'Alpha' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Newer' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Comments' }))
+
+    const panel = screen.getByRole('dialog', { name: 'Comments panel' })
+    expect(document.body.style.overflow).toBe('hidden')
+    expect(document.documentElement.style.overflow).toBe('hidden')
+    await userEvent.click(within(panel).getByRole('button', { name: 'Try again' }))
+    expect(await within(panel).findByText('sam')).toBeInTheDocument()
+    await userEvent.tab()
+    expect(within(panel).getByRole('button', { name: 'Close comments' })).toHaveFocus()
+
+    await userEvent.click(within(panel).getByRole('button', { name: 'Close comments' }))
+    expect(document.body.style.overflow).toBe('')
+    expect(document.documentElement.style.overflow).toBe('')
+  })
 })
 
 describe('hiding and adding notebooks', () => {

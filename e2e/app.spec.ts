@@ -109,6 +109,11 @@ test('opens the comments panel and expands and collapses each comment', async ({
   const panel = page.getByRole('dialog', { name: 'Comments panel' })
   await expect(panel).toBeVisible()
   const closeButton = page.getByRole('button', { name: 'Close comments', exact: true })
+  const closeButtonHeight = await closeButton.evaluate(
+    (element) => element.getBoundingClientRect().height,
+  )
+  expect(closeButtonHeight).toBeGreaterThanOrEqual(44)
+  expect(await page.evaluate(() => getComputedStyle(document.body).overflow)).toBe('hidden')
   const lastCommentSummary = panel.locator('.comment-entry summary').last()
   await page.keyboard.press('Tab')
   await expect(closeButton).toBeFocused()
@@ -129,6 +134,7 @@ test('opens the comments panel and expands and collapses each comment', async ({
   await page.keyboard.press('Escape')
   await expect(panel).toBeHidden()
   await expect(trigger).toBeFocused()
+  expect(await page.evaluate(() => getComputedStyle(document.body).overflow)).not.toBe('hidden')
 
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth > window.innerWidth,
