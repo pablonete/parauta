@@ -11,6 +11,10 @@ test('worker serves demo mode, health and synthetic notebooks', async () => {
   expect(notebooks.length).toBeGreaterThan(0)
   const issue = await (await get('/api/notebooks/demo/garden-journal/issues/1')).json()
   expect(issue.comments.length).toBeGreaterThan(0)
+  const comments = await (
+    await get('/api/notebooks/demo/garden-journal/issues/1/comments')
+  ).json()
+  expect(comments[0].author).toBe('demo-gardener')
   const recent = await (await get('/api/recent-issues')).json()
   expect(recent.length).toBeGreaterThan(0)
   expect(recent.length).toBeLessThanOrEqual(30)

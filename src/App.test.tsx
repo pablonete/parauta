@@ -198,6 +198,9 @@ describe('App', () => {
         },
         { number: 3, title: 'Done', state: 'closed', labels: [], assignee: null, updatedAt: '2026-03-01T00:00:00Z' },
       ],
+      '/api/notebooks/demo/a/issues/2/comments': [
+        { id: 21, author: 'sam', body: 'I started on this page.', createdAt: '2026-02-02T00:00:00Z' },
+      ],
     }
     const fetchMock = vi.fn(async (url: string) => ({
       ok: true,
@@ -215,8 +218,102 @@ describe('App', () => {
     expect(screen.getByText('bug')).toBeInTheDocument()
     expect(screen.getByText('sam')).toBeInTheDocument()
 
+    await userEvent.click(screen.getByRole('button', { name: 'Newer' }))
+    await screen.findByText('History (1 comment)')
+    const historySummary = screen.getByText('History (1 comment)')
+    await userEvent.click(historySummary)
+    await userEvent.click(screen.getByRole('button', { name: /sam/ }))
+    expect(screen.getByText('I started on this page.')).toBeInTheDocument()
+    expect(screen.getByText('Comment by sam')).toBeInTheDocument()
+    expect(historySummary.closest('details')).not.toHaveAttribute('open')
+    expect(historySummary).toHaveFocus()
+    await userEvent.click(historySummary)
+    await userEvent.click(screen.getByRole('button', { name: 'Description' }))
+    expect(screen.getByText('No description.')).toBeInTheDocument()
+    expect(historySummary.closest('details')).not.toHaveAttribute('open')
+
+    await userEvent.click(screen.getByRole('button', { name: '← Pages' }))
     await userEvent.click(screen.getByRole('button', { name: '← Notebooks' }))
     expect(await screen.findByRole('heading', { name: 'Notebooks' })).toBeInTheDocument()
+  })
+
+  it.each([
+    [401, 'Could not load comments: Enter the access token of this Parauta server.'],
+    [500, 'Could not load comments: Request failed (500)'],
+  ])('shows a comment loading error for HTTP %s', async (status, errorMessage) => {
+    const jsonHeaders = new Headers({ 'content-type': 'application/json' })
+    const answers: Record<string, unknown> = {
+      '/api/notebooks': [{ id: 'demo/a', name: 'Alpha', description: null, issueCount: 1 }],
+      '/api/notebooks/demo/a/issues': [
+        { number: 2, title: 'Newer', state: 'open', body: 'Description.', labels: [], assignee: null, updatedAt: '2026-02-01T00:00:00Z' },
+      ],
+    }
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/comments')) {
+        return {
+          ok: false,
+          status,
+          headers: jsonHeaders,
+          json: async () => ({}),
+        }
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: jsonHeaders,
+        json: async () => answers[url] ?? [],
+      }
+    }))
+    renderApp()
+    await userEvent.click(await screen.findByRole('button', { name: 'Alpha' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Newer' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(errorMessage)
+    expect(screen.getByText('History', { exact: true })).toBeInTheDocument()
+    expect(screen.queryByText(/History \(0 comments\)/)).not.toBeInTheDocument()
+  })
+
+  it('does not show a zero comment count while history is loading', async () => {
+    type JsonResponse = {
+      ok: boolean
+      status: number
+      headers: Headers
+      json: () => Promise<unknown>
+    }
+    let resolveComments: (response: JsonResponse) => void = () => {}
+    const pendingComments = new Promise<JsonResponse>((resolve) => {
+      resolveComments = resolve
+    })
+    const jsonHeaders = new Headers({ 'content-type': 'application/json' })
+    const answers: Record<string, unknown> = {
+      '/api/notebooks': [{ id: 'demo/a', name: 'Alpha', description: null, issueCount: 1 }],
+      '/api/notebooks/demo/a/issues': [
+        { number: 2, title: 'Newer', state: 'open', body: 'Description.', labels: [], assignee: null, updatedAt: '2026-02-01T00:00:00Z' },
+      ],
+    }
+    vi.stubGlobal('fetch', vi.fn((url: string) => {
+      if (url.endsWith('/comments')) return pendingComments
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        headers: jsonHeaders,
+        json: async () => answers[url] ?? [],
+      })
+    }))
+    renderApp()
+    await userEvent.click(await screen.findByRole('button', { name: 'Alpha' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Newer' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Loading comments')
+    expect(screen.getByText('History', { exact: true })).toBeInTheDocument()
+    expect(screen.queryByText(/History \(0 comments\)/)).not.toBeInTheDocument()
+    resolveComments({
+      ok: true,
+      status: 200,
+      headers: jsonHeaders,
+      json: async () => [{ id: 21, author: 'sam', body: 'A note.', createdAt: '2026-02-02T00:00:00Z' }],
+    })
+    expect(await screen.findByText('History (1 comment)')).toBeInTheDocument()
   })
 })
 

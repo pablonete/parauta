@@ -184,6 +184,96 @@ body {
   border-bottom: 1px solid #d0d7de;
 }
 
+.history-dropdown {
+  position: relative;
+  width: min(100%, 360px);
+  margin-top: 12px;
+}
+
+.history-dropdown summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid #d0d7de;
+  border-radius: 6px;
+  background: #ffffff;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.history-dropdown summary::after {
+  width: 8px;
+  height: 8px;
+  margin-left: 12px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  content: '';
+  transform: rotate(45deg);
+}
+
+.history-dropdown[open] summary::after {
+  transform: rotate(225deg);
+}
+
+.history-options {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 4px);
+  left: 0;
+  width: 100%;
+  box-sizing: border-box;
+  max-height: 50vh;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid #d0d7de;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 8px 24px rgba(140, 149, 159, 0.25);
+}
+
+.history-option {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.history-option:hover,
+.history-option[aria-pressed="true"] {
+  background: #f6f8fa;
+}
+
+.history-option time {
+  flex: none;
+  color: #59636e;
+  font-size: 13px;
+}
+
+.history-author {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.history-status {
+  margin: 4px 0 0;
+}
+
+.history-status p {
+  margin: 4px 0;
+}
+
 .page-nav {
   display: flex;
   flex-wrap: wrap;
@@ -207,6 +297,13 @@ body {
   margin-top: 16px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.page-comment-author {
+  margin: 0 0 8px;
+  color: #59636e;
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .page-header > * {

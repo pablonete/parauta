@@ -119,6 +119,10 @@ test('demo mode serves synthetic notebooks without a token', async () => {
       await fetch(`${base}/api/notebooks/${notebooks[0].id}/issues/${notebook.issues[0].number}`)
     ).json()
     assert.ok(Array.isArray(issue.comments))
+    const comments = await (
+      await fetch(`${base}/api/notebooks/${notebooks[0].id}/issues/${notebook.issues[0].number}/comments`)
+    ).json()
+    assert.equal(comments[0].author, 'demo-gardener')
     const missing = await fetch(`${base}/api/notebooks/demo/nope`)
     assert.equal(missing.status, 404)
   })
@@ -170,6 +174,37 @@ test('looks up a single repository as a notebook outside demo mode', async () =>
   })
 })
 
+test('looks up repositories named issues or comments as notebooks', async () => {
+  const { calls, fetchImpl } = fakeGitHub({
+    'GET /repos/o/issues': { full_name: 'o/issues', description: 'Issue tracker' },
+    'GET /repos/o/comments': { full_name: 'o/comments', description: 'Comment tool' },
+  })
+  await withServer(
+    { tokenProvider: async () => 't', fetchImpl, demo: false, accessToken: 'k' },
+    async (base) => {
+      const headers = { authorization: 'Bearer k' }
+      const issueRepo = await fetch(`${base}/api/notebooks/o/issues`, { headers })
+      const commentRepo = await fetch(`${base}/api/notebooks/o/comments`, { headers })
+      assert.deepEqual(await issueRepo.json(), {
+        id: 'o/issues',
+        name: 'o/issues',
+        description: 'Issue tracker',
+        issueCount: null,
+      })
+      assert.deepEqual(await commentRepo.json(), {
+        id: 'o/comments',
+        name: 'o/comments',
+        description: 'Comment tool',
+        issueCount: null,
+      })
+      assert.deepEqual(
+        calls.map((call) => new URL(call.url).pathname),
+        ['/repos/o/issues', '/repos/o/comments'],
+      )
+    },
+  )
+})
+
 test('serves the open issues of a notebook with labels and assignee outside demo mode', async () => {
   const { calls, fetchImpl } = fakeGitHub({
     'GET /repos/o/a/issues': [
@@ -183,6 +218,7 @@ test('serves the open issues of a notebook with labels and assignee outside demo
       },
     ],
   })
+
   const options = { tokenProvider: async () => 't', fetchImpl, demo: false, accessToken: 'k' }
   await withServer(options, async (base) => {
     assert.equal(await rawRequest(base, { path: '/api/notebooks/o/a/issues' }), 401)
@@ -199,6 +235,29 @@ test('serves the open issues of a notebook with labels and assignee outside demo
     assert.equal(query.get('sort'), 'updated')
     assert.equal(query.get('direction'), 'desc')
   })
+})
+
+test('serves issue comments outside demo mode behind the access guard', async () => {
+  const { calls, fetchImpl } = fakeGitHub({
+    'GET /repos/o/a/issues/4/comments': [
+      { id: 8, body: 'A note', user: { login: 'u' }, created_at: '2026-01-03T00:00:00Z' },
+    ],
+  })
+  await withServer(
+    { demo: false, tokenProvider: async () => 't', fetchImpl, accessToken: 'k' },
+    async (base) => {
+      assert.equal(await rawRequest(base, { path: '/api/notebooks/o/a/issues/4/comments' }), 401)
+      const response = await fetch(`${base}/api/notebooks/o/a/issues/4/comments`, {
+        headers: { authorization: 'Bearer k' },
+      })
+      const comments = await response.json()
+      assert.equal(comments[0].id, 8)
+      assert.equal(comments[0].author, 'u')
+      assert.equal(comments[0].body, 'A note')
+      assert.equal(comments[0].createdAt, '2026-01-03T00:00:00Z')
+      assert.equal(new URL(calls[0].url).pathname, '/repos/o/a/issues/4/comments')
+    },
+  )
 })
 
 test('lists recent issues, skipping pull requests, outside demo mode', async () => {

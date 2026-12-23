@@ -78,13 +78,42 @@ test('opens a page and switches issue and repository from the header', async ({ 
   await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
   await expect(page.getByRole('heading', { name: 'Plant the tomatoes' })).toBeVisible()
   await expect(page.getByText('Move the seedlings outside')).toBeVisible()
-  await expect(page.getByText('demo-gardener')).toBeVisible()
+  await expect(page.getByText('History (2 comments)')).toBeVisible()
+  await page.getByText('History (2 comments)').click()
+  await page.getByRole('button', { name: /demo-neighbour/ }).click()
+  await expect(page.getByText('I can lend you some bamboo stakes.')).toBeVisible()
+  await expect(page.locator('.history-dropdown')).not.toHaveAttribute('open')
+  await expect(page.getByText('Comment by demo-neighbour')).toBeVisible()
+  await page.getByText('History (2 comments)').click()
+  await page.getByRole('button', { name: 'Description' }).click()
+  await expect(page.locator('.history-dropdown')).not.toHaveAttribute('open')
+  await expect(page.getByText('Move the seedlings outside')).toBeVisible()
+  await expect(page.getByText('Assigned to demo-gardener')).toBeVisible()
   await page.getByLabel('Issue').selectOption('3')
   await expect(page.getByRole('heading', { name: 'Order compost for the beds' })).toBeVisible()
   await page.getByLabel('Repository').selectOption('demo/trip-planner')
   await expect(page.getByRole('heading', { name: 'Sketch the coastal route' })).toBeVisible()
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth > window.innerWidth,
+  )
+  expect(overflow).toBe(false)
+})
+
+test('long comment authors do not overflow the history dropdown', async ({ page }) => {
+  const author = 'x'.repeat(60)
+  await page.route('**/api/notebooks/demo/garden-journal/issues/1/comments', (route) =>
+    route.fulfill({
+      json: [{ id: 8, author, body: 'A note.', createdAt: '2026-05-04T11:30:00Z' }],
+    }),
+  )
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+  await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
+  await page.getByText('History (1 comment)').click()
+  await expect(page.getByRole('button', { name: new RegExp(author) })).toBeVisible()
+
+  const overflow = await page.locator('.history-options').evaluate(
+    (element) => element.scrollWidth > element.clientWidth,
   )
   expect(overflow).toBe(false)
 })

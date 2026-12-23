@@ -308,13 +308,13 @@ export function createServer({
       (pathname === '/api/notebooks' || pathname.startsWith('/api/notebooks/'))
     ) {
       if (!demo) {
-        const notebookPath = /^\/api\/notebooks\/([\w.-]+)\/([\w.-]+)(\/issues)?$/.exec(pathname)
+        const notebookPath = /^\/api\/notebooks\/([\w.-]+)\/([\w.-]+)(\/issues(?:\/(\d+)\/comments)?)?$/.exec(pathname)
         if (notebookPath?.slice(1, 3).some((part) => /^\.+$/.test(part))) {
           sendJson(response, 400, { error: 'Invalid repository' })
           return
         }
         if (pathname !== '/api/notebooks' && !notebookPath) {
-          sendJson(response, 501, { error: 'Only the notebook list, notebook lookup and notebook issues are available outside demo mode for now.' })
+          sendJson(response, 501, { error: 'Only the notebook list, notebook lookup, notebook issues, and issue comments are available outside demo mode for now.' })
           return
         }
         const rejection = checkApiRequest(request, allowedHosts)
@@ -327,13 +327,16 @@ export function createServer({
           sendJson(response, denied.status, { error: denied.error })
           return
         }
-        await respondWithGitHub(response, async () =>
-          notebookPath?.[3]
-            ? github.listIssues(notebookPath[1], notebookPath[2])
-            : notebookPath
-            ? github.getRepository(notebookPath[1], notebookPath[2])
-            : github.listRepositories(),
-        )
+        await respondWithGitHub(response, async () => {
+          if (!notebookPath) return github.listRepositories()
+          if (notebookPath[4]) {
+            return github.listComments(notebookPath[1], notebookPath[2], notebookPath[4])
+          }
+          if (notebookPath[3] === '/issues') {
+            return github.listIssues(notebookPath[1], notebookPath[2])
+          }
+          return github.getRepository(notebookPath[1], notebookPath[2])
+        })
         return
       }
       let segments
