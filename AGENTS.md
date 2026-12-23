@@ -40,8 +40,12 @@ In both cases, open or update an issue assigned to the repository owner that sta
 Merging needs only passing required checks and an agent review. A human review is not required.
 
 How the agent review works:
-- The review is done by a **different session** from the one that wrote the PR, ideally using a **different model**.
-- The reviewer posts its verdict as a PR comment, stating which model it used and whether the PR is ready to merge. A GitHub approval is not needed: all agents act with the owner's token, and GitHub doesn't let an author approve their own PR.
+- The review is done by a **different session** from the one that wrote the PR, using a **different model**: **Claude Opus 5.6** (`claude-opus-5.6`), a strong model from a different family than the usual authoring model. The coordinator passes it as the model override when it starts the review session. If it is unavailable, use the strongest available model that differs from the author's, and say so in the verdict.
+- The reviewer looks for side effects **globally**, not only in the diff:
+  - search the whole repository for callers, consumers, tests, docs, workflows and configuration that depend on what the PR changes;
+  - check shared modules, public APIs, data formats, CI workflows and AGENTS.md rules the change could break;
+  - check phone and tablet behaviour, as section 6 requires.
+- The reviewer posts its verdict as a PR comment, stating which model it used, what it searched, any side effects found, and whether the PR is ready to merge. A PR with an unresolved side effect is NOT READY. A GitHub approval is not needed: all agents act with the owner's token, and GitHub doesn't let an author approve their own PR.
 - The coordinator arranges the review and merges once the review says it's ready. Never ask the owner to arrange a review.
 
 ## 4. Work intake and states
