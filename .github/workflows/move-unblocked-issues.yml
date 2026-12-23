@@ -1,0 +1,163 @@
+name: Move unblocked issues to Todo
+
+on:
+  issues:
+    types: [closed]
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+concurrency:
+  group: move-unblocked-issues
+  cancel-in-progress: false
+
+jobs:
+  update-issue-status:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Move eligible issues to Todo
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const { owner, repo } = context.repo;
+
+            async function graphql(query, variables = {}) {
+              const response = await github.request("POST /graphql", { query, variables });
+              if (response.data.errors?.length) {
+                throw new Error(response.data.errors.map((error) => error.message).join("; "));
+              }
+              return response.data.data;
+            }
+
+            async function findTodoStatus() {
+              const query = `
+                query($owner: String!, $repo: String!, $after: String) {
+                  repository(owner: $owner, name: $repo) {
+                    issues(first: 100, states: OPEN, after: $after) {
+                      nodes {
+                        id
+                        status { id name }
+                      }
+                      pageInfo { endCursor hasNextPage }
+                    }
+                  }
+                }
+              `;
+              let after;
+              do {
+                const result = await graphql(query, { owner, repo, after });
+                const connection = result.repository.issues;
+                const todoIssue = connection.nodes.find((issue) => issue.status?.name === "Todo");
+                if (todoIssue) {
+                  return { issueId: todoIssue.id, statusId: todoIssue.status.id };
+                }
+                after = connection.pageInfo.endCursor;
+                if (!connection.pageInfo.hasNextPage) {
+                  break;
+                }
+              } while (after);
+              throw new Error("Could not find an open issue with the native Todo status.");
+            }
+
+            async function setIssueStatus(issueId, statusId) {
+              const result = await graphql(
+                `mutation($issueId: ID!, $statusId: ID!) {
+                  setIssueStatus(input: { issueId: $issueId, statusId: $statusId }) {
+                    issue { id number status { id name } }
+                  }
+                }`,
+                { issueId, statusId }
+              );
+              return result.setIssueStatus.issue;
+            }
+
+            if (context.eventName === "workflow_dispatch") {
+              const todoIssue = await findTodoStatus();
+              const issue = await setIssueStatus(todoIssue.issueId, todoIssue.statusId);
+              core.info(`Native issue status read/write verified with GITHUB_TOKEN on issue #${issue.number}.`);
+              return;
+            }
+
+            const closedIssueNumber = context.payload.issue.number;
+            const blockingIssues = await github.paginate(
+              "GET /repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocking",
+              { owner, repo, issue_number: closedIssueNumber, per_page: 100 }
+            );
+            let todoStatusId;
+
+            for (const candidate of blockingIssues) {
+              if (candidate.pull_request || candidate.state !== "open") {
+                continue;
+              }
+
+              const ownerAssigned = candidate.assignees.some(
+                (assignee) => assignee.login.toLowerCase() === owner.toLowerCase()
+              );
+              if (candidate.assignees.length > 0 && !ownerAssigned) {
+                continue;
+              }
+
+              const { data: subIssues } = await github.request(
+                "GET /repos/{owner}/{repo}/issues/{issue_number}/sub_issues",
+                { owner, repo, issue_number: candidate.number, per_page: 1 }
+              );
+              if (subIssues.length > 0) {
+                continue;
+              }
+
+              const blockers = await github.paginate(
+                "GET /repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocked_by",
+                { owner, repo, issue_number: candidate.number, per_page: 100 }
+              );
+              if (blockers.length === 0 || blockers.some((blocker) => blocker.state !== "closed")) {
+                continue;
+              }
+
+              const statusResult = await graphql(
+                `query($owner: String!, $repo: String!, $number: Int!) {
+                  repository(owner: $owner, name: $repo) {
+                    issue(number: $number) {
+                      id
+                      number
+                      status { id name }
+                    }
+                  }
+                }`,
+                { owner, repo, number: candidate.number }
+              );
+              const issue = statusResult.repository.issue;
+              if (!issue.status) {
+                throw new Error(`Issue #${candidate.number} has no native status.`);
+              }
+
+              if (issue.status.name === "Backlog") {
+                if (!todoStatusId) {
+                  todoStatusId = (await findTodoStatus()).statusId;
+                }
+                await setIssueStatus(issue.id, todoStatusId);
+                core.info(`Moved issue #${candidate.number} from Backlog to Todo.`);
+              }
+
+              if (ownerAssigned) {
+                const marker = `<!-- unblocked-by: #${closedIssueNumber} -->`;
+                const comments = await github.paginate(
+                  "GET /repos/{owner}/{repo}/issues/{issue_number}/comments",
+                  { owner, repo, issue_number: candidate.number, per_page: 100 }
+                );
+                const alreadyNotified = comments.some(
+                  (comment) =>
+                    comment.user.login === "github-actions[bot]" && comment.body.includes(marker)
+                );
+                if (!alreadyNotified) {
+                  await github.rest.issues.createComment({
+                    owner,
+                    repo,
+                    issue_number: candidate.number,
+                    body: `All blocking issues are closed. @${owner}, please review this issue and confirm the next step.\n\n${marker}`
+                  });
+                  core.info(`Notified @${owner} that issue #${candidate.number} is unblocked.`);
+                }
+              }
+            }
