@@ -1,8 +1,12 @@
 # Parauta
 
-Parauta is a notebook for GitHub issues. Browse repositories as notebooks and issues as pages, then give feedback with comments, drawings and in-place annotations from a phone or tablet.
+Parauta is a notebook for GitHub issues, made for phones and tablets. Each repository is a notebook and each issue is a page.
 
-**Project stage:** early development. The app and its workflows are being built in public. The demo uses synthetic data; multi-user sign-in and several feedback features are still in progress.
+**Works today:** browse notebooks, recently updated issues and issue pages with their comments, in a demo with synthetic data or against your own GitHub account when self-hosted.
+
+**Planned:** giving feedback with typed comments, drawings and in-place annotations, plus multi-user sign-in. Follow the open issues below for what is coming.
+
+**Project stage:** early development. The app and its workflows are being built in public.
 
 ## Follow progress
 
@@ -10,7 +14,7 @@ Parauta is a notebook for GitHub issues. Browse repositories as notebooks and is
 - [Milestones](https://github.com/pablonete/parauta/milestones)
 - [Open pull requests](https://github.com/pablonete/parauta/pulls)
 
-The status snapshot below is refreshed automatically. The live issue and pull request pages are the source of truth.
+The snapshot below is refreshed by an automated workflow, but it may be out of date. The live issue and pull request pages are the source of truth.
 
 <!-- factory-status:start -->
 
@@ -46,20 +50,27 @@ The loop is simple: the owner refines issues and marks ready work `Todo`; an age
 
 ## Try it locally
 
-You need Node.js 22 or later and npm. Start the server and app in two terminals:
+You need Node.js 22 or later and npm. Install dependencies once:
 
 ```sh
 npm install
+```
+
+Then start the server and the app in two terminals. First, the server in demo mode:
+
+```sh
 PARAUTA_DEMO=1 npm run dev:server
 ```
 
-In another terminal, run:
+Then, in another terminal, the Vite development server (it proxies `/api` to the server on port 4173):
 
 ```sh
 npm run dev
 ```
 
 Open [http://localhost:5173](http://localhost:5173). Demo mode needs no GitHub token and uses synthetic notebooks, issues and comments.
+
+To run the minimal production server instead, build first (`npm run build`), then `npm run dev:server`. Without `PARAUTA_DEMO=1` the server needs a GitHub token and an access token (see below); it will not run against your account otherwise.
 
 Run the full check suite with `npm run verify`.
 
@@ -72,20 +83,43 @@ The public sample is designed to use demo mode and synthetic data only. **Coming
 <details>
 <summary>Server access and configuration</summary>
 
+Outside demo mode, `GET /api/notebooks` lists the owner's GitHub repositories that have issues enabled; the home page asks for the access token once and keeps it in the browser's local storage. During `npm run dev`, Vite proxies `/api` to the server on port 4173, so run `npm run dev:server` alongside it.
+
+Set `PARAUTA_DEMO=1` to run in demo mode: the server serves synthetic notebooks, issues and comments (under `/api/notebooks`) and needs no GitHub token. E2E tests and the public sample deployment use it.
+
+The GitHub endpoints under `/api/repos/:owner/:repo/issues` only answer requests whose `Host` header is allowed: `localhost`, `127.0.0.1` and `[::1]` by default. When serving under another name, set `PARAUTA_ALLOWED_HOSTS` to a comma-separated list of hostnames (any port) or `host:port` pairs, for example `PARAUTA_ALLOWED_HOSTS=parauta.example.com`. POST requests must send `Content-Type: application/json` and a same-origin `Origin`, if any.
+
+### Restricting a self-hosted instance to its owner
+
 A self-hosted instance acts with the owner's GitHub token, so only the owner may use it. Set `PARAUTA_ACCESS_TOKEN` to a long random secret (for example the output of `openssl rand -hex 32`) in the server's environment. Outside demo mode, the token-backed endpoints (`/api/notebooks`, `/api/recent-issues`, `/api/repos/...` and `/api/auth/status`) then answer only requests that send `Authorization: Bearer <that secret>`; others get `401`. If the variable is unset, these endpoints answer `503` (fail closed) and the server logs a warning at startup. `/api/health`, `/api/mode` and the static files stay open, and demo mode (`PARAUTA_DEMO=1`) needs no access token because it holds no GitHub token. Keep the secret out of the repository and serve the instance over HTTPS, since the bearer token is sent on every request. This is a simple shared-secret guard; the planned GitHub App sign-in will replace it.
-
-The server allows `localhost`, `127.0.0.1` and `[::1]` by default. To use another hostname, configure `PARAUTA_ALLOWED_HOSTS` with the allowed hostname or `host:port`. `POST` requests require JSON and, when provided, a same-origin `Origin` header.
-
-Image comments use `POST /api/repos/:owner/:repo/issues/:number/comments/images`. Requests accept an optional comment body, a client-generated `requestId`, and up to 10 PNG, JPEG or GIF attachments (10 MB each; 20 MB total). The server uses the local `gh` authentication to attach images. It checks a hidden request marker before and after posting so retries do not duplicate a comment; a partial upload fails instead of silently appearing complete.
-
-The optional OpenAI-compatible provider is disabled unless `PARAUTA_AI_API_KEY` and `PARAUTA_AI_MODEL` are configured. `PARAUTA_AI_BASE_URL` can override the default endpoint. Demo mode never calls the provider.
 
 </details>
 
 <details>
-<summary>Deployment</summary>
+<summary>Image comments API</summary>
+
+Comments with images are posted with `POST /api/repos/:owner/:repo/issues/:number/comments/images`. The JSON body has an optional `body` (at most 60,000 characters), a `requestId` (8-64 letters, digits, `_` or `-`, generated by the client once per draft) and up to 10 `attachments` of `{ contentType, data (base64), alt }` (PNG, JPEG or GIF, 10 MB each). The whole request is limited to 20 MB.
+
+GitHub's REST API has no documented image upload, so the server runs `gh issue comment --attach` using the signed-in `gh` token. This needs a `gh` version that supports `--attach` (tested with 2.108.0).
+
+Retries never duplicate or silently truncate a comment. The comment carries a hidden marker with the `requestId` and a fingerprint of the draft; the server looks for it among the newest comments (at least the last 100, up to 200) before and after posting:
+- Found with all images: returned as is (201 for the first post, 200 for a retry).
+- Found with missing images (a partial upload): deleted, and the request fails with 502; the retry posts a complete comment.
+- Found for a different draft (reused `requestId` with edited content): 409. Use a new `requestId`.
+- Not found: 502. This can mean the upload failed or that the result couldn't be confirmed; the client keeps the draft and retries with the same `requestId`.
+
+Known limit: completeness is judged by counting images in the comment. If someone removes an image from the posted comment on GitHub and the client then retries with the same `requestId`, the server treats the comment as incomplete, deletes it and posts it again.
+
+The app UI does not post comments yet; this is the server API.
+
+</details>
+
+<details>
+<summary>Sample deployment</summary>
 
 The public sample instance runs in demo mode as a Cloudflare Worker with static assets (`wrangler.jsonc`, `worker/index.js`). The `Deploy sample instance` workflow runs after `CI` succeeds on a push to `main`, builds that exact commit, deploys it, checks `/api/health` and rolls back to the previous version if the check fails and opens an `agent-feedback` issue (the check is `.github/scripts/health-check.js`, unit-tested). Deploys run one at a time and never move the instance to an older commit than the last deployed one (recorded as a GitHub deployment in the `sample` environment). Runs queue while another deploy is running, and a queued run for a commit older than the deployed one is skipped, so the instance only moves forward; a superseded commit is therefore never deployed after a newer one. If recording a deployment fails, the order check compares against the previous recorded commit until the next success. To enable it in a fork, set the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` and the repository variable `SAMPLE_URL` (the public URL of the Worker); without them the workflow skips the deploy.
+
+</details>
 
 ## Release image
 
@@ -99,5 +133,25 @@ docker run -d --init --name parauta -p 127.0.0.1:4173:4173 \
 ```
 
 The image listens on `0.0.0.0:4173` inside the container (`HOST`, `PORT`) and has a Docker health check on `/api/health`. Outside demo mode the server needs a GitHub token: set `GH_TOKEN` (or `GITHUB_TOKEN`) in the container environment, since the image has no `gh` CLI to sign in with. Posting images in comments runs `gh issue comment --attach`, so it also needs a derived image that installs `gh`; everything else works without it. To update, pull and recreate the container (`docker rm -f` then `docker run`); `docker restart` keeps running the old image. To roll back, run an earlier `sha-` tag. `latest` only ever moves forward to a newer commit. Set the package visibility to public in GitHub's package settings for anonymous pulls.
+
+<details>
+<summary>Verification, visual tests and review screenshots</summary>
+
+Run the complete local verification suite:
+
+```sh
+npm run verify
+```
+
+Visual tests (`e2e/visual.spec.ts`) compare screenshots of key screens at the phone and tablet viewports, in portrait and landscape. Run them alone with `npm run test:visual`. Update baselines only intentionally with `npm run test:visual:update`, and explain why in the PR.
+
+Reviewers capture phone and tablet screenshots of the changed screens with `REVIEW_PATHS=/,/some/path npm run review:screenshots` (demo mode, synthetic data). It rebuilds the app first and fails if a path doesn't return an OK response. Each run clears `review-screenshots/` and writes one PNG per path and viewport (phone and tablet, portrait and landscape).
+
+</details>
+
+<details>
+<summary>AI provider (optional)</summary>
+
+The server can call an OpenAI-compatible chat completions API for features such as AI summaries. It is disabled unless both `PARAUTA_AI_API_KEY` and `PARAUTA_AI_MODEL` are set in the server's environment. `PARAUTA_AI_BASE_URL` optionally overrides the default `https://api.openai.com/v1`. Requests time out after 60 seconds. Demo mode must never call the provider, even if these variables are set. See `server/ai-provider.js`.
 
 </details>
