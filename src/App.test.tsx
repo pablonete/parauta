@@ -316,6 +316,7 @@ describe('App', () => {
     expect(await screen.findByRole('button', { name: 'Comments (1)' })).toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: 'Preview reply' })).not.toBeInTheDocument()
     expect(reply).toHaveValue('')
+    expect(reply).toHaveFocus()
   })
 
   it('keeps the reply available and reports an error when posting fails', async () => {

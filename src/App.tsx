@@ -393,6 +393,7 @@ function ReplyInput({
       if (!response.ok) throw new Error(await errorMessage(response))
       setText('')
       setPreviewOpen(false)
+      inputRef.current?.focus()
       onPosted()
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Could not post reply.')
