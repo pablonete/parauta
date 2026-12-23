@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ThemeProvider } from '@primer/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -314,6 +314,45 @@ describe('App', () => {
       json: async () => [{ id: 21, author: 'sam', body: 'A note.', createdAt: '2026-02-02T00:00:00Z' }],
     })
     expect(await screen.findByText('History (1 comment)')).toBeInTheDocument()
+  })
+
+  it('expands and collapses comments in the comments panel', async () => {
+    const jsonHeaders = new Headers({ 'content-type': 'application/json' })
+    const answers: Record<string, unknown> = {
+      '/api/notebooks': [{ id: 'demo/a', name: 'Alpha', description: null, issueCount: 1 }],
+      '/api/notebooks/demo/a/issues': [
+        { number: 2, title: 'Newer', state: 'open', body: 'Description.', labels: [], assignee: null, updatedAt: '2026-02-01T00:00:00Z' },
+      ],
+      '/api/notebooks/demo/a/issues/2/comments': [
+        { id: 21, author: 'sam', body: 'A note.', createdAt: '2026-02-02T00:00:00Z' },
+      ],
+    }
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => ({
+      ok: true,
+      status: 200,
+      headers: jsonHeaders,
+      json: async () => answers[url] ?? [],
+    })))
+    renderApp()
+    await userEvent.click(await screen.findByRole('button', { name: 'Alpha' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Newer' }))
+
+    const trigger = screen.getByRole('button', { name: 'Comments (1)' })
+    await userEvent.click(trigger)
+    const panel = screen.getByRole('dialog', { name: 'Comments panel' })
+    const summary = within(panel).getByText('sam')
+    const entry = summary.closest('details')
+    expect(entry).not.toHaveAttribute('open')
+    await userEvent.click(summary)
+    expect(entry).toHaveAttribute('open')
+    expect(within(panel).getByText('A note.')).toBeVisible()
+    await userEvent.click(summary)
+    expect(entry).not.toHaveAttribute('open')
+    expect(within(panel).getByText('A note.')).not.toBeVisible()
+
+    await userEvent.click(within(panel).getByRole('button', { name: 'Close comments' }))
+    expect(screen.queryByRole('dialog', { name: 'Comments panel' })).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
   })
 })
 
