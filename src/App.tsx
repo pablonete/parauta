@@ -283,10 +283,24 @@ function clampReplyHeight(value: number, viewportHeight: number) {
   return Math.min(Math.max(value, REPLY_MIN_HEIGHT), max)
 }
 
-function ReplyInput() {
+function ReplyInput({
+  notebookId,
+  pageNumber,
+  onPosted,
+}: {
+  notebookId: string
+  pageNumber: number
+  onPosted: () => void
+}) {
   const [requestedHeight, setRequestedHeight] = useState(REPLY_DEFAULT_HEIGHT)
   const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight)
   const [text, setText] = useState('')
+  const [previewOpen, setPreviewOpen] = useState(false)
+  const [posting, setPosting] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  const cancelPreviewRef = useRef<HTMLButtonElement>(null)
+  const previewDialogRef = useRef<HTMLElement>(null)
   const height = clampReplyHeight(requestedHeight, viewportHeight)
   const maxHeight = clampReplyHeight(Infinity, viewportHeight)
   useEffect(() => {
@@ -323,6 +337,69 @@ function ReplyInput() {
     else return
     event.preventDefault()
   }
+  useEffect(() => {
+    if (!previewOpen) return
+    if (!posting) cancelPreviewRef.current?.focus()
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        if (posting) return
+        setPreviewOpen(false)
+        inputRef.current?.focus()
+        return
+      }
+      if (event.key === 'Tab') {
+        const dialog = previewDialogRef.current
+        const focusable = dialog?.querySelectorAll<HTMLElement>('button:not([disabled])')
+        if (!dialog || !focusable?.length) {
+          event.preventDefault()
+          dialog?.focus()
+          return
+        }
+        const first = focusable[0]
+        const last = focusable[focusable.length - 1]
+        if (!dialog.contains(document.activeElement)) {
+          event.preventDefault()
+          const target = event.shiftKey ? last : first
+          target.focus()
+        } else if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog)) {
+          event.preventDefault()
+          last.focus()
+        } else if (!event.shiftKey && (document.activeElement === last || document.activeElement === dialog)) {
+          event.preventDefault()
+          first.focus()
+        }
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [previewOpen, posting])
+  const postReply = async () => {
+    if (!text.trim() || posting) return
+    setPosting(true)
+    setError(null)
+    try {
+      const token = readStoredToken()
+      const response = await fetch(
+        `/api/repos/${notebookId}/issues/${pageNumber}/comments`,
+        {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            ...(token ? { authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({ body: text }),
+        },
+      )
+      if (!response.ok) throw new Error(await errorMessage(response))
+      setText('')
+      setPreviewOpen(false)
+      onPosted()
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not post reply.')
+    } finally {
+      setPosting(false)
+    }
+  }
   return (
     <div className="reply-dock">
       <div
@@ -338,12 +415,54 @@ function ReplyInput() {
         onKeyDown={onHandleKey}
       />
       <textarea
+        ref={inputRef}
         aria-label="Reply"
         className="reply-input"
         placeholder="Write a reply…"
         value={text}
         onChange={(event) => setText(event.target.value)}
       />
+      <Button
+        className="reply-preview-button"
+        disabled={!text.trim() || posting}
+        onClick={() => {
+          setError(null)
+          setPreviewOpen(true)
+        }}
+      >
+        Preview reply
+      </Button>
+      {previewOpen && (
+        <div className="reply-preview-backdrop">
+          <section
+            ref={previewDialogRef}
+            className="reply-preview-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="reply-preview-title"
+            tabIndex={-1}
+          >
+            <h2 id="reply-preview-title">Preview reply</h2>
+            <pre className="reply-preview-text">{text}</pre>
+            {error && <p role="alert">{error}</p>}
+            <div className="reply-preview-actions">
+              <Button
+                ref={cancelPreviewRef}
+                onClick={() => {
+                  setPreviewOpen(false)
+                  inputRef.current?.focus()
+                }}
+                disabled={posting}
+              >
+                Cancel
+              </Button>
+              <Button variant="primary" onClick={postReply} disabled={posting}>
+                {posting ? 'Posting…' : 'Post reply'}
+              </Button>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   )
 }
@@ -591,7 +710,11 @@ function PageView({
           page.body?.trim() || 'No description.'
         )}
       </div>
-      <ReplyInput />
+      <ReplyInput
+        notebookId={notebook.id}
+        pageNumber={page.number}
+        onPosted={reloadComments}
+      />
     </article>
   )
 }

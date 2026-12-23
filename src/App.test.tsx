@@ -255,6 +255,109 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { name: 'Notebooks' })).toBeInTheDocument()
   })
 
+  it('previews a reply before posting it as an issue comment', async () => {
+    const jsonHeaders = new Headers({ 'content-type': 'application/json' })
+    const comments: { id: number; author: string; body: string; createdAt: string }[] = []
+    const posted: { url: string; body: string }[] = []
+    const fetchMock = vi.fn(async (url: string, options?: RequestInit) => {
+      if (options?.method === 'POST') {
+        const body = JSON.parse(String(options.body)) as { body: string }
+        posted.push({ url, body: body.body })
+        comments.push({
+          id: 22,
+          author: 'owner',
+          body: body.body,
+          createdAt: '2026-02-03T00:00:00Z',
+        })
+        return {
+          ok: true,
+          status: 201,
+          headers: jsonHeaders,
+          json: async () => ({}),
+        }
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: jsonHeaders,
+        json: async () => {
+          if (url === '/api/notebooks') {
+            return [{ id: 'demo/a', name: 'Alpha', description: null, issueCount: 1 }]
+          }
+          if (url === '/api/notebooks/demo/a/issues') {
+            return [
+              { number: 2, title: 'Newer', state: 'open', body: 'Description.', labels: [], assignee: null, updatedAt: '2026-02-01T00:00:00Z' },
+            ]
+          }
+          return comments
+        },
+      }
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    renderApp()
+    await userEvent.click(await screen.findByRole('button', { name: 'Alpha' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Newer' }))
+
+    const reply = screen.getByRole('textbox', { name: 'Reply' })
+    await userEvent.type(reply, 'Please review this.\nSecond line.')
+    await userEvent.click(screen.getByRole('button', { name: 'Preview reply' }))
+    const preview = screen.getByRole('dialog', { name: 'Preview reply' })
+    expect(preview.querySelector('pre')?.textContent).toBe('Please review this.\nSecond line.')
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      '/api/repos/demo/a/issues/2/comments',
+      expect.objectContaining({ method: 'POST' }),
+    )
+
+    await userEvent.click(within(preview).getByRole('button', { name: 'Post reply' }))
+    expect(posted).toEqual([{
+      url: '/api/repos/demo/a/issues/2/comments',
+      body: 'Please review this.\nSecond line.',
+    }])
+    expect(await screen.findByRole('button', { name: 'Comments (1)' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Preview reply' })).not.toBeInTheDocument()
+    expect(reply).toHaveValue('')
+  })
+
+  it('keeps the reply available and reports an error when posting fails', async () => {
+    const jsonHeaders = new Headers({ 'content-type': 'application/json' })
+    vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
+      if (options?.method === 'POST') {
+        return {
+          ok: false,
+          status: 502,
+          headers: jsonHeaders,
+          json: async () => ({ error: 'GitHub is unavailable.' }),
+        }
+      }
+      const data: Record<string, unknown> = {
+        '/api/notebooks': [{ id: 'demo/a', name: 'Alpha', description: null, issueCount: 1 }],
+        '/api/notebooks/demo/a/issues': [
+          { number: 2, title: 'Newer', state: 'open', body: 'Description.', labels: [], assignee: null, updatedAt: '2026-02-01T00:00:00Z' },
+        ],
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: jsonHeaders,
+        json: async () => data[url] ?? [],
+      }
+    }))
+    renderApp()
+    await userEvent.click(await screen.findByRole('button', { name: 'Alpha' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Newer' }))
+
+    const reply = screen.getByRole('textbox', { name: 'Reply' })
+    await userEvent.type(reply, 'Keep this draft.')
+    await userEvent.click(screen.getByRole('button', { name: 'Preview reply' }))
+    const preview = screen.getByRole('dialog', { name: 'Preview reply' })
+    await userEvent.click(within(preview).getByRole('button', { name: 'Post reply' }))
+
+    expect(await within(preview).findByRole('alert')).toHaveTextContent('GitHub is unavailable.')
+    expect(within(preview).getByText('Keep this draft.')).toBeInTheDocument()
+    await userEvent.click(within(preview).getByRole('button', { name: 'Cancel' }))
+    expect(reply).toHaveValue('Keep this draft.')
+  })
+
   it.each([
     [401, 'Could not load comments: Enter the access token of this Parauta server.'],
     [500, 'Could not load comments: Request failed (500)'],
