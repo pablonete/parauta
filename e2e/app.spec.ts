@@ -8,3 +8,8 @@ test('shows the hello-world page', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Get started' })).toBeVisible()
   await expect(page).toHaveScreenshot({ fullPage: true })
 })
+
+test('serves synthetic notebooks in demo mode', async ({ request }) => {
+  const notebooks = await (await request.get('/api/notebooks')).json()
+  expect(notebooks.length).toBeGreaterThan(0)
+})

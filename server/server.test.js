@@ -88,3 +88,32 @@ test('token provider errors never include command output', async () => {
     return true
   })
 })
+
+test('demo mode serves synthetic notebooks without a token', async () => {
+  const tokenProvider = async () => {
+    throw new Error('token must not be requested in demo mode')
+  }
+  await withServer({ tokenProvider, demo: true }, async (base) => {
+    assert.deepEqual(await (await fetch(`${base}/api/mode`)).json(), { demo: true })
+    assert.deepEqual(await (await fetch(`${base}/api/auth/status`)).json(), {
+      authenticated: true,
+    })
+    const notebooks = await (await fetch(`${base}/api/notebooks`)).json()
+    assert.ok(notebooks.length > 0)
+    const notebook = await (await fetch(`${base}/api/notebooks/${notebooks[0].id}`)).json()
+    assert.ok(notebook.issues.length > 0)
+    const issue = await (
+      await fetch(`${base}/api/notebooks/${notebooks[0].id}/issues/${notebook.issues[0].number}`)
+    ).json()
+    assert.ok(Array.isArray(issue.comments))
+    const missing = await fetch(`${base}/api/notebooks/demo/nope`)
+    assert.equal(missing.status, 404)
+  })
+})
+
+test('notebooks are not served outside demo mode', async () => {
+  await withServer({ demo: false }, async (base) => {
+    assert.deepEqual(await (await fetch(`${base}/api/mode`)).json(), { demo: false })
+    assert.equal((await fetch(`${base}/api/notebooks`)).status, 501)
+  })
+})
