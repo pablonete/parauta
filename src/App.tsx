@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { Button, Heading, Text } from '@primer/react'
 import {
   parseRepositoryReference,
@@ -278,9 +278,16 @@ const REPLY_DEFAULT_HEIGHT = 96
 function ReplyInput() {
   const [height, setHeight] = useState(REPLY_DEFAULT_HEIGHT)
   const [text, setText] = useState('')
+  useEffect(() => {
+    const root = document.documentElement
+    root.style.setProperty('--reply-height', `${height}px`)
+    return () => {
+      root.style.removeProperty('--reply-height')
+    }
+  }, [height])
   const maxHeight = () => Math.round(window.innerHeight * 0.5)
   const clamp = (value: number) => Math.min(Math.max(value, REPLY_MIN_HEIGHT), Math.max(REPLY_MIN_HEIGHT, maxHeight()))
-  const startDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+  const startDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     const startY = event.clientY
     const startHeight = height
     const target = event.currentTarget
@@ -295,14 +302,14 @@ function ReplyInput() {
     target.addEventListener('pointerup', stop)
     target.addEventListener('pointercancel', stop)
   }
-  const onHandleKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
+  const onHandleKey = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'ArrowUp') setHeight((value) => clamp(value + 24))
     else if (event.key === 'ArrowDown') setHeight((value) => clamp(value - 24))
     else return
     event.preventDefault()
   }
   return (
-    <div className="reply-dock" style={{ '--reply-height': `${height}px` } as React.CSSProperties}>
+    <div className="reply-dock">
       <div
         role="separator"
         aria-orientation="horizontal"

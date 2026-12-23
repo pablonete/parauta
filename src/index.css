@@ -219,7 +219,7 @@ body {
 
 .history-options {
   position: absolute;
-  z-index: 1;
+  z-index: 20;
   top: calc(100% + 4px);
   left: 0;
   width: 100%;
@@ -472,4 +472,8 @@ body {
   resize: none;
   border: 1px solid #d0d7de;
   border-radius: 6px;
+}
+
+html:has(.reply-dock) {
+  scroll-padding-bottom: calc(var(--reply-height, 96px) + 40px);
 }
