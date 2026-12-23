@@ -1,6 +1,7 @@
 // @vitest-environment node
 
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import http from 'node:http'
 
 import { test } from 'vitest'
@@ -594,4 +595,324 @@ test('demo mode needs no access token', async () => {
     assert.equal((await fetch(`${base}/api/notebooks`)).status, 200)
     assert.deepEqual(await (await fetch(`${base}/api/auth/status`)).json(), { authenticated: true })
   })
+})
+
+const pngBase64 = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]).toString('base64')
+
+function fakeCommentStore({
+  failAfterCreate = false,
+  failBeforeCreate = false,
+  partial = false,
+  existing = 0,
+} = {}) {
+  const comments = Array.from({ length: existing }, (_, index) => ({
+    id: 1000 + index,
+    body: `old ${index}`,
+  }))
+  const ghCalls = []
+  let nextId = 1
+  const fetchImpl = async (url, options) => {
+    const parsed = new URL(url)
+    if (parsed.pathname === '/repos/o/r/issues/3/comments' && options.method === 'GET') {
+      const perPage = Number(parsed.searchParams.get('per_page') ?? 30)
+      const page = Number(parsed.searchParams.get('page') ?? 1)
+      const lastPage = Math.max(1, Math.ceil(comments.length / perPage))
+      const at = (n) => `<${parsed.origin}${parsed.pathname}?per_page=${perPage}&page=${n}>`
+      const links = []
+      if (page < lastPage) links.push(`${at(page + 1)}; rel="next"`, `${at(lastPage)}; rel="last"`)
+      return new Response(JSON.stringify(comments.slice((page - 1) * perPage, page * perPage)), {
+        status: 200,
+        headers: links.length ? { link: links.join(', ') } : {},
+      })
+    }
+    const removal = /^\/repos\/o\/r\/issues\/comments\/(\d+)$/.exec(parsed.pathname)
+    if (removal && options.method === 'DELETE') {
+      const index = comments.findIndex((comment) => String(comment.id) === removal[1])
+      if (index >= 0) comments.splice(index, 1)
+      return new Response(null, { status: 204 })
+    }
+    return new Response('{}', { status: 404 })
+  }
+  const runGh = async (args, { token }) => {
+    const bodyFile = args[args.indexOf('--body-file') + 1]
+    const body = readFileSync(bodyFile, 'utf8')
+    ghCalls.push({ args, token, body })
+    if (failBeforeCreate) throw new Error('gh failed')
+    // Like gh: a reference to an attached file is rewritten in place, other
+    // attached files are appended.
+    const files = args
+      .filter((_, index) => args[index - 1] === '--attach')
+      .map((arg) => arg.split('#')[0])
+    const kept = partial ? files.slice(0, 1) : files
+    let text = body
+    const appended = []
+    for (const file of kept) {
+      if (text.includes(`](${file})`)) text = text.replace(`](${file})`, '](https://x/y.png)')
+      else appended.push('![i](https://x/y.png)')
+    }
+    comments.push({ id: nextId++, body: `${text}\n\n${appended.join('\n')}` })
+    if (failAfterCreate || partial) throw new Error('gh failed')
+  }
+  return { comments, ghCalls, fetchImpl, runGh }
+}
+
+const postWithImages = (base, extra = {}) =>
+  fetch(`${base}/api/repos/o/r/issues/3/comments/images`, {
+    method: 'POST',
+    headers: jsonHeaders,
+    body: JSON.stringify({
+      body: 'Look',
+      requestId: 'request-0001',
+      attachments: [{ contentType: 'image/png', data: pngBase64, alt: 'A [x](y) #1' }],
+      ...extra,
+    }),
+  })
+
+test('posts a comment with images through gh and never duplicates on retry', async () => {
+  const store = fakeCommentStore()
+  await withApiServer({ tokenProvider: async () => 't', ...store }, async (base) => {
+    const first = await postWithImages(base)
+    assert.equal(first.status, 201)
+    const retry = await postWithImages(base)
+    assert.equal(retry.status, 200)
+    assert.equal(store.comments.length, 1)
+    assert.equal(store.ghCalls.length, 1)
+    const { args, token } = store.ghCalls[0]
+    assert.equal(token, 't')
+    assert.deepEqual(args.slice(0, 5), ['issue', 'comment', '3', '--repo', 'o/r'])
+    assert.ok(args.some((arg) => /^[\w-]+-1\.png#A x y 1$/.test(arg)))
+    assert.ok(!args.includes('--body'))
+    assert.ok(store.ghCalls[0].body.includes('parauta-request:request-0001:'))
+  })
+})
+
+test('a failure after the comment was created is reported as success', async () => {
+  const store = fakeCommentStore({ failAfterCreate: true })
+  await withApiServer({ tokenProvider: async () => 't', ...store }, async (base) => {
+    assert.equal((await postWithImages(base)).status, 201)
+    assert.equal(store.comments.length, 1)
+  })
+})
+
+test('a failed upload is a retryable error that creates nothing', async () => {
+  const store = fakeCommentStore({ failBeforeCreate: true })
+  await withApiServer({ tokenProvider: async () => 't', ...store }, async (base) => {
+    const response = await postWithImages(base)
+    assert.equal(response.status, 502)
+    assert.ok(!JSON.stringify(await response.json()).includes('gh failed'))
+    assert.equal(store.comments.length, 0)
+  })
+})
+
+test('concurrent submissions with the same requestId post once', async () => {
+  const store = fakeCommentStore()
+  await withApiServer({ tokenProvider: async () => 't', ...store }, async (base) => {
+    const responses = await Promise.all([postWithImages(base), postWithImages(base)])
+    assert.deepEqual(responses.map((r) => r.status).sort(), [201, 201])
+    assert.equal(store.comments.length, 1)
+  })
+})
+
+test('rejects invalid attachments before calling gh', async () => {
+  const store = fakeCommentStore()
+  await withApiServer({ tokenProvider: async () => 't', ...store }, async (base) => {
+    const bad = [
+      { requestId: 'x' },
+      { body: 'x'.repeat(60_001) },
+      { attachments: [{ contentType: 'constructor', data: pngBase64 }] },
+      { attachments: [{ contentType: '__proto__', data: pngBase64 }] },
+      { attachments: [{ contentType: 'toString', data: pngBase64 }] },
+      { attachments: [] },
+      { attachments: [{ contentType: 'text/html', data: pngBase64 }] },
+      { attachments: [{ contentType: 'image/png', data: 'not base64!' }] },
+      { attachments: [{ contentType: 'image/png', data: Buffer.from('hello').toString('base64') }] },
+    ]
+    for (const extra of bad) {
+      assert.equal((await postWithImages(base, extra)).status, 400)
+    }
+    assert.equal(store.ghCalls.length, 0)
+  })
+})
+
+const twoImages = [
+  { contentType: 'image/png', data: pngBase64 },
+  { contentType: 'image/png', data: pngBase64 },
+]
+
+test('a partial upload is removed instead of reported as success', async () => {
+  const store = fakeCommentStore({ partial: true })
+  await withApiServer({ tokenProvider: async () => 't', ...store }, async (base) => {
+    const response = await postWithImages(base, { attachments: twoImages })
+    assert.equal(response.status, 502)
+    assert.equal(store.comments.length, 0)
+  })
+})
+
+test('an incomplete comment left behind is replaced on retry', async () => {
+  const partialStore = fakeCommentStore({ partial: true })
+  const failingDelete = async (url, options) =>
+    options.method === 'DELETE'
+      ? new Response('{}', { status: 500 })
+      : partialStore.fetchImpl(url, options)
+  await withApiServer(
+    { tokenProvider: async () => 't', fetchImpl: failingDelete, runGh: partialStore.runGh },
+    async (base) => {
+      assert.equal((await postWithImages(base, { attachments: twoImages })).status, 502)
+      assert.equal(partialStore.comments.length, 1)
+    },
+  )
+  const store = fakeCommentStore()
+  store.comments.push(...partialStore.comments)
+  await withApiServer({ tokenProvider: async () => 't', ...store }, async (base) => {
+    assert.equal((await postWithImages(base, { attachments: twoImages })).status, 201)
+    assert.equal(store.comments.length, 1)
+    assert.equal(store.comments[0].body.match(/!\[/g).length, 2)
+  })
+})
+
+test('finds the marker on issues with more comments than a full listing follows', async () => {
+  const store = fakeCommentStore({ failAfterCreate: true, existing: 1500 })
+  await withApiServer({ tokenProvider: async () => 't', ...store }, async (base) => {
+    assert.equal((await postWithImages(base)).status, 201)
+    assert.equal((await postWithImages(base)).status, 200)
+    assert.equal(store.ghCalls.length, 1)
+    assert.equal(store.comments.length, 1501)
+  })
+})
+
+test('reusing a requestId with an edited draft is rejected', async () => {
+  const store = fakeCommentStore()
+  await withApiServer({ tokenProvider: async () => 't', ...store }, async (base) => {
+    assert.equal((await postWithImages(base)).status, 201)
+    assert.equal((await postWithImages(base, { body: 'Edited' })).status, 409)
+    assert.equal(store.ghCalls.length, 1)
+  })
+})
+
+test('a body that references image-1.png does not break the image count', async () => {
+  const store = fakeCommentStore()
+  await withApiServer({ tokenProvider: async () => 't', ...store }, async (base) => {
+    const first = await postWithImages(base, { body: '![shot](image-1.png)' })
+    assert.equal(first.status, 201)
+    assert.equal((await postWithImages(base, { body: '![shot](image-1.png)' })).status, 200)
+    assert.equal(store.ghCalls.length, 1)
+    assert.equal(store.comments.length, 1)
+  })
+})
+
+test('changing only the alt text of a reused requestId is rejected', async () => {
+  const store = fakeCommentStore()
+  await withApiServer({ tokenProvider: async () => 't', ...store }, async (base) => {
+    assert.equal((await postWithImages(base)).status, 201)
+    const attachments = [{ contentType: 'image/png', data: pngBase64, alt: 'Other' }]
+    assert.equal((await postWithImages(base, { attachments })).status, 409)
+  })
+})
+
+test('image comments are not available in demo mode', async () => {
+  await withServer({ demo: true }, async (base) => {
+    assert.equal((await postWithImages(base)).status, 501)
+  })
+})
+
+test('enforces the attachment size and count limits', async () => {
+  const store = fakeCommentStore()
+  await withApiServer({ tokenProvider: async () => 't', ...store }, async (base) => {
+    const big = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.alloc(10 * 1024 * 1024)])
+    const tooBig = [{ contentType: 'image/png', data: big.toString('base64') }]
+    assert.equal((await postWithImages(base, { attachments: tooBig })).status, 413)
+    const many = Array.from({ length: 11 }, () => ({ contentType: 'image/png', data: pngBase64 }))
+    assert.equal((await postWithImages(base, { attachments: many })).status, 400)
+    const huge = [{ contentType: 'image/png', data: 'A'.repeat(21 * 1024 * 1024) }]
+    assert.equal((await postWithImages(base, { attachments: huge })).status, 413)
+    assert.equal(store.ghCalls.length, 0)
+  })
+})
+
+test('a failed confirmation lookup after posting is a retryable 502', async () => {
+  const store = fakeCommentStore()
+  let lookups = 0
+  const fetchImpl = async (url, options) => {
+    if (options.method === 'GET' && (lookups += 1) > 1) throw new TypeError('fetch failed')
+    return store.fetchImpl(url, options)
+  }
+  await withApiServer(
+    { tokenProvider: async () => 't', fetchImpl, runGh: store.runGh },
+    async (base) => {
+      const response = await postWithImages(base)
+      assert.equal(response.status, 502)
+      assert.equal(store.comments.length, 1)
+    },
+  )
+  await withApiServer({ tokenProvider: async () => 't', ...store }, async (base) => {
+    assert.equal((await postWithImages(base)).status, 200)
+    assert.equal(store.ghCalls.length, 1)
+  })
+})
+
+test('image comments map a rejected GitHub token to 502 github_auth', async () => {
+  const rejecting = async () => new Response('{}', { status: 401 })
+  await withApiServer({ tokenProvider: async () => 't', fetchImpl: rejecting }, async (base) => {
+    const response = await postWithImages(base)
+    assert.equal(response.status, 502)
+    assert.equal((await response.json()).code, 'github_auth')
+  })
+  const noToken = async () => {
+    throw new GitHubTokenError('No GitHub token available.')
+  }
+  await withApiServer({ tokenProvider: noToken }, async (base) => {
+    const response = await postWithImages(base)
+    assert.equal(response.status, 502)
+    assert.equal((await response.json()).code, 'github_auth')
+  })
+})
+
+// ETags that, like GitHub's, do not cover the Link header.
+function withEtags(fetchImpl, { rateLimitWhen = () => false } = {}) {
+  return async (url, options) => {
+    const parsed = new URL(url)
+    if (options.method !== 'GET' || !parsed.pathname.endsWith('/comments')) {
+      return fetchImpl(url, options)
+    }
+    if (rateLimitWhen()) {
+      return new Response('{}', { status: 429, headers: { 'retry-after': '60' } })
+    }
+    const response = await fetchImpl(url, options)
+    const items = await response.clone().json()
+    const etag = `"${parsed.searchParams.get('page') ?? 1}-${items.length}"`
+    if (options.headers['if-none-match'] === etag) return new Response(null, { status: 304 })
+    const headers = new Headers(response.headers)
+    headers.set('etag', etag)
+    return new Response(JSON.stringify(items), { status: 200, headers })
+  }
+}
+
+test('the confirmation lookup is not served from a stale ETag cache', async () => {
+  const store = fakeCommentStore({ failAfterCreate: true, existing: 200 })
+  const fetchImpl = withEtags(store.fetchImpl)
+  await withApiServer(
+    { tokenProvider: async () => 't', fetchImpl, runGh: store.runGh },
+    async (base) => {
+      assert.equal((await postWithImages(base)).status, 201)
+      assert.equal((await postWithImages(base)).status, 200)
+      assert.equal(store.ghCalls.length, 1)
+      assert.equal(store.comments.length, 201)
+    },
+  )
+})
+
+test('a rate-limited lookup never falls back to a cached list and reposts', async () => {
+  const store = fakeCommentStore({ failAfterCreate: true })
+  const fetchImpl = withEtags(store.fetchImpl, { rateLimitWhen: () => store.ghCalls.length > 0 })
+  await withApiServer(
+    { tokenProvider: async () => 't', fetchImpl, runGh: store.runGh },
+    async (base) => {
+      assert.equal((await postWithImages(base)).status, 502)
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        assert.notEqual((await postWithImages(base)).status, 201)
+      }
+      assert.equal(store.ghCalls.length, 1)
+      assert.equal(store.comments.length, 1)
+    },
+  )
 })
