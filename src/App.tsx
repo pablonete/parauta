@@ -297,7 +297,10 @@ function PageView({
   const comments = commentsState.status === 'ready' ? commentsState.data : []
   const [selectedCommentId, setSelectedCommentId] = useState<number | null>(null)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [commentsPanelOpen, setCommentsPanelOpen] = useState(false)
   const historySummaryRef = useRef<HTMLElement>(null)
+  const commentsPanelTriggerRef = useRef<HTMLButtonElement>(null)
+  const commentsPanelRef = useRef<HTMLElement>(null)
   const selectedComment = comments.find((comment) => comment.id === selectedCommentId)
   const selectHistoryEntry = (id: number | null) => {
     setSelectedCommentId(id)
@@ -308,6 +311,61 @@ function PageView({
     commentsState.status === 'ready'
       ? ` (${comments.length} ${comments.length === 1 ? 'comment' : 'comments'})`
       : ''
+  const commentCount = commentsState.status === 'ready' ? ` (${comments.length})` : ''
+
+  useEffect(() => {
+    if (!commentsPanelOpen) return
+    const previousBodyOverflow = document.body.style.overflow
+    const previousDocumentOverflow = document.documentElement.style.overflow
+    document.body.style.overflow = 'hidden'
+    document.documentElement.style.overflow = 'hidden'
+    commentsPanelRef.current?.focus()
+    const handlePanelKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setCommentsPanelOpen(false)
+        commentsPanelTriggerRef.current?.focus()
+        return
+      }
+      if (event.key === 'Tab') {
+        const panel = commentsPanelRef.current
+        const focusable = panel?.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), summary, [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        )
+        if (!panel || !focusable?.length) {
+          event.preventDefault()
+          panel?.focus()
+          return
+        }
+        const first = focusable[0]
+        const last = focusable[focusable.length - 1]
+        if (!panel.contains(document.activeElement)) {
+          event.preventDefault()
+          const target = event.shiftKey ? last : first
+          target.focus()
+          return
+        }
+        if (event.shiftKey && (document.activeElement === first || document.activeElement === panel)) {
+          event.preventDefault()
+          last.focus()
+        } else if (!event.shiftKey && (document.activeElement === last || document.activeElement === panel)) {
+          event.preventDefault()
+          first.focus()
+        }
+      }
+    }
+    window.addEventListener('keydown', handlePanelKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handlePanelKeyDown)
+      document.body.style.overflow = previousBodyOverflow
+      document.documentElement.style.overflow = previousDocumentOverflow
+    }
+  }, [commentsPanelOpen])
+
+  const closeCommentsPanel = () => {
+    setCommentsPanelOpen(false)
+    commentsPanelTriggerRef.current?.focus()
+  }
+
   return (
     <article aria-label={`Page #${page.number}`} className="notebook-section">
       <header className="page-header">
@@ -370,17 +428,81 @@ function PageView({
             ))}
           </div>
         </details>
-        {commentsState.status === 'loading' && (
+        {!commentsPanelOpen && commentsState.status === 'loading' && (
           <p role="status" className="history-status">Loading comments…</p>
         )}
-        {commentsState.status === 'locked' && (
+        {!commentsPanelOpen && commentsState.status === 'locked' && (
           <p role="alert" className="history-status">Could not load comments: {commentsState.message}</p>
         )}
-        {commentsState.status === 'error' && (
+        {!commentsPanelOpen && commentsState.status === 'error' && (
           <div className="history-status">
             <p role="alert">Could not load comments: {commentsState.message}</p>
             <Button size="small" onClick={reloadComments}>Try again</Button>
           </div>
+        )}
+        <Button
+          ref={commentsPanelTriggerRef}
+          className="comments-panel-trigger"
+          aria-controls="comments-panel"
+          aria-expanded={commentsPanelOpen}
+          onClick={() => setCommentsPanelOpen(true)}
+        >
+          Comments{commentCount}
+        </Button>
+        {commentsPanelOpen && (
+          <>
+            <button
+              type="button"
+              className="comments-panel-backdrop"
+              aria-label="Close comments panel"
+              tabIndex={-1}
+              onClick={closeCommentsPanel}
+            />
+            <aside
+              id="comments-panel"
+              ref={commentsPanelRef}
+              className="comments-panel"
+              role="dialog"
+              aria-label="Comments panel"
+              aria-modal="true"
+              tabIndex={-1}
+            >
+              <header className="comments-panel-header">
+                <Heading as="h3" className="comments-panel-title">
+                  Comments{commentCount}
+                </Heading>
+                <Button className="comments-panel-close" onClick={closeCommentsPanel}>
+                  Close comments
+                </Button>
+              </header>
+              {commentsState.status === 'loading' && (
+                <p role="status">Loading comments…</p>
+              )}
+              {commentsState.status === 'locked' && (
+                <p role="alert">Could not load comments: {commentsState.message}</p>
+              )}
+              {commentsState.status === 'error' && (
+                <div>
+                  <p role="alert">Could not load comments: {commentsState.message}</p>
+                  <Button size="small" onClick={reloadComments}>Try again</Button>
+                </div>
+              )}
+              {commentsState.status === 'ready' && comments.length === 0 && (
+                <p>No comments yet.</p>
+              )}
+              {comments.map((comment) => (
+                <details key={comment.id} className="comment-entry">
+                  <summary>
+                    <span className="history-author">{comment.author ?? 'Unknown author'}</span>
+                    <time dateTime={comment.createdAt}>{formatUpdated(comment.createdAt)}</time>
+                  </summary>
+                  <div className="comment-entry-body">
+                    {comment.body || 'No comment text.'}
+                  </div>
+                </details>
+              ))}
+            </aside>
+          </>
         )}
       </header>
       <div className="page-body">

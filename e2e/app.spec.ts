@@ -99,6 +99,51 @@ test('opens a page and switches issue and repository from the header', async ({ 
   expect(overflow).toBe(false)
 })
 
+test('opens the comments panel and expands and collapses each comment', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+  await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
+
+  const trigger = page.getByRole('button', { name: 'Comments (2)' })
+  await trigger.click()
+  const panel = page.getByRole('dialog', { name: 'Comments panel' })
+  await expect(panel).toBeVisible()
+  const triggerHeight = await trigger.evaluate((element) => element.getBoundingClientRect().height)
+  expect(triggerHeight).toBeGreaterThanOrEqual(44)
+  const closeButton = page.getByRole('button', { name: 'Close comments', exact: true })
+  const closeButtonHeight = await closeButton.evaluate(
+    (element) => element.getBoundingClientRect().height,
+  )
+  expect(closeButtonHeight).toBeGreaterThanOrEqual(44)
+  expect(await page.evaluate(() => getComputedStyle(document.body).overflow)).toBe('hidden')
+  const lastCommentSummary = panel.locator('.comment-entry summary').last()
+  await page.keyboard.press('Tab')
+  await expect(closeButton).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(lastCommentSummary).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(closeButton).toBeFocused()
+
+  const firstComment = panel.getByText('demo-neighbour')
+  const secondComment = panel.getByText('demo-gardener')
+  await firstComment.click()
+  await expect(panel.getByText('I can lend you some bamboo stakes.')).toBeVisible()
+  await expect(panel.getByText('Seedlings look strong this week.')).toBeHidden()
+  await secondComment.click()
+  await expect(panel.getByText('Seedlings look strong this week.')).toBeVisible()
+  await firstComment.click()
+  await expect(panel.getByText('I can lend you some bamboo stakes.')).toBeHidden()
+  await page.keyboard.press('Escape')
+  await expect(panel).toBeHidden()
+  await expect(trigger).toBeFocused()
+  expect(await page.evaluate(() => getComputedStyle(document.body).overflow)).not.toBe('hidden')
+
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth,
+  )
+  expect(overflow).toBe(false)
+})
+
 test('long comment authors do not overflow the history dropdown', async ({ page }) => {
   const author = 'x'.repeat(60)
   await page.route('**/api/notebooks/demo/garden-journal/issues/1/comments', (route) =>
