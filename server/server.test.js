@@ -51,7 +51,7 @@ async function withServer(options, callback) {
 
 test('auth status reports the token exists without exposing it', async () => {
   const tokenProvider = async () => 'secret-token'
-  await withServer({ tokenProvider }, async (base) => {
+  await withServer({ tokenProvider, demo: false }, async (base) => {
     const response = await fetch(`${base}/api/auth/status`)
     const text = await response.text()
     assert.deepEqual(JSON.parse(text), { authenticated: true })
@@ -63,7 +63,7 @@ test('auth status reports unauthenticated when gh has no token', async () => {
   const run = (_command, _args, _options, callback) =>
     callback(new Error('not logged in'), '', 'secret stderr')
   const tokenProvider = createTokenProvider({ run })
-  await withServer({ tokenProvider }, async (base) => {
+  await withServer({ tokenProvider, demo: false }, async (base) => {
     const response = await fetch(`${base}/api/auth/status`)
     assert.deepEqual(await response.json(), { authenticated: false })
   })
@@ -86,5 +86,42 @@ test('token provider errors never include command output', async () => {
     assert.ok(error instanceof GitHubTokenError)
     assert.ok(!error.message.includes('secret'))
     return true
+  })
+})
+
+test('demo mode serves synthetic notebooks without a token', async () => {
+  const tokenProvider = async () => {
+    throw new Error('token must not be requested in demo mode')
+  }
+  await withServer({ tokenProvider, demo: true }, async (base) => {
+    assert.deepEqual(await (await fetch(`${base}/api/mode`)).json(), { demo: true })
+    assert.deepEqual(await (await fetch(`${base}/api/auth/status`)).json(), {
+      authenticated: true,
+    })
+    const notebooks = await (await fetch(`${base}/api/notebooks`)).json()
+    assert.ok(notebooks.length > 0)
+    const notebook = await (await fetch(`${base}/api/notebooks/${notebooks[0].id}`)).json()
+    assert.ok(notebook.issues.length > 0)
+    const issue = await (
+      await fetch(`${base}/api/notebooks/${notebooks[0].id}/issues/${notebook.issues[0].number}`)
+    ).json()
+    assert.ok(Array.isArray(issue.comments))
+    const missing = await fetch(`${base}/api/notebooks/demo/nope`)
+    assert.equal(missing.status, 404)
+  })
+})
+
+test('notebooks are not served outside demo mode', async () => {
+  await withServer({ demo: false }, async (base) => {
+    assert.deepEqual(await (await fetch(`${base}/api/mode`)).json(), { demo: false })
+    assert.equal((await fetch(`${base}/api/notebooks`)).status, 501)
+  })
+})
+
+test('malformed notebook URLs do not crash the server', async () => {
+  await withServer({ demo: true }, async (base) => {
+    assert.equal((await fetch(`${base}/api/notebooks/%`)).status, 400)
+    assert.equal((await fetch(`${base}/api/notebooksfoo`)).status, 404)
+    assert.equal((await fetch(`${base}/api/health`)).status, 200)
   })
 })
