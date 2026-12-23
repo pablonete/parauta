@@ -60,3 +60,5 @@ Run the complete local verification suite:
 ```sh
 npm run verify
 ```
+
+Visual tests (`e2e/visual.spec.ts`) compare screenshots of key screens at the phone and tablet viewports, in portrait and landscape. Run them alone with `npm run test:visual`. Update baselines only intentionally with `npm run test:visual:update`, and explain why in the PR.
