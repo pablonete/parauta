@@ -11,11 +11,12 @@ permissions:
   contents: read
   deployments: write
 
-# One deploy at a time. Runs are not cancelled, but GitHub keeps only the
-# newest queued run, so a commit superseded while another deploy is running
-# may be skipped; the newest commit that passed CI is always deployed.
+# One deploy at a time, every run queued (up to the maximum) instead of a newer
+# pending run replacing an older one. Queue order is the order CI finished, not
+# merge order, so the order check below decides what is actually deployed.
 concurrency:
   group: deploy-sample
+  queue: max
   cancel-in-progress: false
 
 jobs:
@@ -41,13 +42,16 @@ jobs:
           fi
       # Runs finish in any order (re-runs, slower CI), so merge order is enforced
       # here, inside the serialized job: never deploy a commit that is not newer
-      # than the last successfully deployed one.
+      # than the last successfully deployed one. If "Record deployment" fails after
+      # a deploy, the comparison uses an older commit until the next success.
       - name: Skip commits older than the deployed one
         id: order
         if: steps.config.outputs.configured == 'true'
         run: |
+          # Assigned first so an API failure fails the step instead of skipping the check.
+          ids=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=sample&per_page=20" --jq '.[].id')
           last=""
-          for id in $(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=sample&per_page=20" --jq '.[].id'); do
+          for id in $ids; do
             state=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses?per_page=1" --jq '.[0].state // ""')
             if [ "$state" = "success" ]; then
               last=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id" --jq .sha)
