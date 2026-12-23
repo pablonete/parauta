@@ -3,11 +3,25 @@ import path from 'node:path'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 
+import { getGitHubToken } from './github-token.js'
+
 const directory = path.dirname(fileURLToPath(import.meta.url))
 const distDirectory = path.resolve(directory, '../dist')
 
-export function createServer() {
+export function createServer({ tokenProvider = getGitHubToken } = {}) {
   return http.createServer(async (request, response) => {
+    if (request.url === '/api/auth/status') {
+      let authenticated = true
+      try {
+        await tokenProvider()
+      } catch {
+        authenticated = false
+      }
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ authenticated }))
+      return
+    }
+
     if (request.url === '/api/health') {
       response.writeHead(200, { 'content-type': 'application/json' })
       response.end(JSON.stringify({ status: 'ok' }))
