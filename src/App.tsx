@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button, Heading, Text } from '@primer/react'
 import {
   parseRepositoryReference,
@@ -296,7 +296,18 @@ function PageView({
   )
   const comments = commentsState.status === 'ready' ? commentsState.data : []
   const [selectedCommentId, setSelectedCommentId] = useState<number | null>(null)
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const historySummaryRef = useRef<HTMLElement>(null)
   const selectedComment = comments.find((comment) => comment.id === selectedCommentId)
+  const selectHistoryEntry = (id: number | null) => {
+    setSelectedCommentId(id)
+    setHistoryOpen(false)
+    historySummaryRef.current?.focus()
+  }
+  const historyCount =
+    commentsState.status === 'ready'
+      ? ` (${comments.length} ${comments.length === 1 ? 'comment' : 'comments'})`
+      : ''
   return (
     <article aria-label={`Page #${page.number}`} className="notebook-section">
       <header className="page-header">
@@ -326,14 +337,22 @@ function PageView({
         <Text as="p" className="notebook-meta page-number">#{page.number}</Text>
         <Heading as="h2" className="page-heading">{page.title}</Heading>
         <PageMeta page={page} />
-        <details className="history-dropdown">
-          <summary>History ({comments.length} {comments.length === 1 ? 'comment' : 'comments'})</summary>
+        <details open={historyOpen} className="history-dropdown">
+          <summary
+            ref={historySummaryRef}
+            onClick={(event) => {
+              event.preventDefault()
+              setHistoryOpen((open) => !open)
+            }}
+          >
+            History{historyCount}
+          </summary>
           <div className="history-options">
             <button
               type="button"
               className="history-option"
               aria-pressed={selectedCommentId === null}
-              onClick={() => setSelectedCommentId(null)}
+              onClick={() => selectHistoryEntry(null)}
             >
               Description
             </button>
@@ -343,28 +362,36 @@ function PageView({
                 type="button"
                 className="history-option"
                 aria-pressed={selectedCommentId === comment.id}
-                onClick={() => setSelectedCommentId(comment.id)}
+                onClick={() => selectHistoryEntry(comment.id)}
               >
-                <span>{comment.author ?? 'Unknown author'}</span>
+                <span className="history-author">{comment.author ?? 'Unknown author'}</span>
                 <time dateTime={comment.createdAt}>{formatUpdated(comment.createdAt)}</time>
               </button>
             ))}
-            {commentsState.status === 'loading' && (
-              <p role="status" className="notebook-status">Loading comments…</p>
-            )}
-            {commentsState.status === 'error' && (
-              <div className="notebook-status">
-                <p role="alert">Could not load comments: {commentsState.message}</p>
-                <Button size="small" onClick={reloadComments}>Try again</Button>
-              </div>
-            )}
           </div>
         </details>
+        {commentsState.status === 'loading' && (
+          <p role="status" className="history-status">Loading comments…</p>
+        )}
+        {commentsState.status === 'locked' && (
+          <p role="alert" className="history-status">Could not load comments: {commentsState.message}</p>
+        )}
+        {commentsState.status === 'error' && (
+          <div className="history-status">
+            <p role="alert">Could not load comments: {commentsState.message}</p>
+            <Button size="small" onClick={reloadComments}>Try again</Button>
+          </div>
+        )}
       </header>
       <div className="page-body">
-        {selectedComment
-          ? selectedComment.body || 'No comment text.'
-          : page.body?.trim() || 'No description.'}
+        {selectedComment ? (
+          <>
+            <p className="page-comment-author">Comment by {selectedComment.author ?? 'Unknown author'}</p>
+            {selectedComment.body || 'No comment text.'}
+          </>
+        ) : (
+          page.body?.trim() || 'No description.'
+        )}
       </div>
     </article>
   )

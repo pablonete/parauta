@@ -20,5 +20,6 @@ test('page view', async ({ page }) => {
   await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
   await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
   await expect(page.getByLabel('Issue')).toBeVisible()
+  await expect(page.getByText('History (2 comments)')).toBeVisible()
   await expect(page).toHaveScreenshot('page-view.png', { fullPage: true })
 })

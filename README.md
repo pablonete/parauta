@@ -4,7 +4,7 @@ Parauta is a notebook for GitHub issues, made for phones and tablets. Each repos
 
 **Works today:** browse notebooks, recently updated issues and issue pages, in a demo with synthetic data or against your own GitHub account when self-hosted.
 
-**Planned:** reading issue comments, giving feedback with typed comments, drawings and in-place annotations, plus multi-user sign-in. Follow the open issues below for what is coming.
+**Planned:** giving feedback with typed comments, drawings and in-place annotations, plus multi-user sign-in. Follow the open issues below for what is coming.
 
 **Project stage:** early development. The app and its workflows are being built in public.
 
