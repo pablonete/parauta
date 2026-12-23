@@ -11,5 +11,7 @@ test('shows the hello-world page', async ({ page }) => {
 
 test('serves synthetic notebooks in demo mode', async ({ request }) => {
   const notebooks = await (await request.get('/api/notebooks')).json()
-  expect(notebooks.length).toBeGreaterThan(0)
+  expect(notebooks.map((notebook: { id: string }) => notebook.id)).toContain(
+    'demo/garden-journal',
+  )
 })

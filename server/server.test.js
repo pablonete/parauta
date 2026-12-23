@@ -51,7 +51,7 @@ async function withServer(options, callback) {
 
 test('auth status reports the token exists without exposing it', async () => {
   const tokenProvider = async () => 'secret-token'
-  await withServer({ tokenProvider }, async (base) => {
+  await withServer({ tokenProvider, demo: false }, async (base) => {
     const response = await fetch(`${base}/api/auth/status`)
     const text = await response.text()
     assert.deepEqual(JSON.parse(text), { authenticated: true })
@@ -63,7 +63,7 @@ test('auth status reports unauthenticated when gh has no token', async () => {
   const run = (_command, _args, _options, callback) =>
     callback(new Error('not logged in'), '', 'secret stderr')
   const tokenProvider = createTokenProvider({ run })
-  await withServer({ tokenProvider }, async (base) => {
+  await withServer({ tokenProvider, demo: false }, async (base) => {
     const response = await fetch(`${base}/api/auth/status`)
     assert.deepEqual(await response.json(), { authenticated: false })
   })
@@ -115,5 +115,13 @@ test('notebooks are not served outside demo mode', async () => {
   await withServer({ demo: false }, async (base) => {
     assert.deepEqual(await (await fetch(`${base}/api/mode`)).json(), { demo: false })
     assert.equal((await fetch(`${base}/api/notebooks`)).status, 501)
+  })
+})
+
+test('malformed notebook URLs do not crash the server', async () => {
+  await withServer({ demo: true }, async (base) => {
+    assert.equal((await fetch(`${base}/api/notebooks/%`)).status, 400)
+    assert.equal((await fetch(`${base}/api/notebooksfoo`)).status, 404)
+    assert.equal((await fetch(`${base}/api/health`)).status, 200)
   })
 })

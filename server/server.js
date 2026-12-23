@@ -30,12 +30,22 @@ export function createServer({
       return
     }
 
-    if (request.method === 'GET' && request.url.startsWith('/api/notebooks')) {
+    const pathname = request.url.split('?')[0]
+    if (
+      request.method === 'GET' &&
+      (pathname === '/api/notebooks' || pathname.startsWith('/api/notebooks/'))
+    ) {
       if (!demo) {
         sendJson(response, 501, { error: 'Notebooks are only available in demo mode for now.' })
         return
       }
-      const segments = request.url.split('?')[0].split('/').slice(3).map(decodeURIComponent)
+      let segments
+      try {
+        segments = pathname.split('/').slice(3).filter(Boolean).map(decodeURIComponent)
+      } catch {
+        sendJson(response, 400, { error: 'Malformed URL' })
+        return
+      }
       if (segments.length === 0) {
         sendJson(response, 200, listNotebooks())
         return
