@@ -1,17 +1,115 @@
-import { render, screen } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { ThemeProvider } from '@primer/react'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 
+function renderApp() {
+  render(
+    <ThemeProvider colorMode="light">
+      <App />
+    </ThemeProvider>,
+  )
+}
+
+function mockFetch(response: Partial<Response> & { json?: () => Promise<unknown> }) {
+  const headers = new Headers({ 'content-type': 'application/json' })
+  const fetchMock = vi.fn().mockResolvedValue({ headers, ...response })
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+
 describe('App', () => {
-  it('renders the Parauta welcome', () => {
-    render(
-      <ThemeProvider colorMode="light">
-        <App />
-      </ThemeProvider>,
-    )
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    localStorage.clear()
+  })
+
+  it('lists notebooks from the API', async () => {
+    mockFetch({
+      ok: true,
+      json: async () => [
+        { id: 'demo/a', name: 'Alpha', description: 'First one.', issueCount: 2 },
+        { id: 'demo/b', name: 'Beta', description: null, issueCount: 1 },
+      ],
+    })
+    renderApp()
 
     expect(screen.getByRole('heading', { name: 'Parauta' })).toBeInTheDocument()
-    expect(screen.getByText('A notebook for every GitHub issue.')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Alpha' })).toBeInTheDocument()
+    expect(screen.getByText('First one.')).toBeInTheDocument()
+    expect(screen.getByText('2 pages')).toBeInTheDocument()
+    expect(screen.getByText('1 page')).toBeInTheDocument()
+  })
+
+  it('shows an empty state', async () => {
+    mockFetch({ ok: true, json: async () => [] })
+    renderApp()
+    expect(await screen.findByText('No notebooks yet.')).toBeInTheDocument()
+  })
+
+  it('shows an error when loading fails', async () => {
+    mockFetch({ ok: false, status: 501 })
+    renderApp()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Request failed (501)')
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+
+  it('asks for the access token and sends it as a bearer token', async () => {
+    const fetchMock = mockFetch({ ok: false, status: 401 })
+    renderApp()
+    await userEvent.type(await screen.findByLabelText('Access token'), 'secret')
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: async () => [{ id: 'o/a', name: 'Alpha', description: null, issueCount: null }],
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Unlock' }))
+
+    expect(await screen.findByRole('heading', { name: 'Alpha' })).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/notebooks',
+      expect.objectContaining({ headers: { authorization: 'Bearer secret' } }),
+    )
+  })
+
+  it('explains a non-JSON answer', async () => {
+    mockFetch({ ok: true, status: 200, headers: new Headers({ 'content-type': 'text/html' }) as Headers })
+    renderApp()
+    expect(await screen.findByRole('alert')).toHaveTextContent('npm run dev:server')
+  })
+
+  it('shows the server message for GitHub token failures instead of the token form', async () => {
+    mockFetch({
+      ok: false,
+      status: 502,
+      json: async () => ({ error: 'Run "gh auth login" on the server.', code: 'github_auth' }),
+    })
+    renderApp()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Run "gh auth login"')
+    expect(screen.queryByLabelText('Access token')).not.toBeInTheDocument()
+  })
+
+  it('does not ask for a token on 503 and can forget a stored token', async () => {
+    localStorage.setItem('parauta.access', 'old')
+    const fetchMock = mockFetch({
+      ok: false,
+      status: 503,
+      json: async () => ({ error: 'Access token not configured. Set PARAUTA_ACCESS_TOKEN.' }),
+    })
+    renderApp()
+    expect(await screen.findByRole('alert')).toHaveTextContent('PARAUTA_ACCESS_TOKEN')
+    expect(screen.queryByLabelText('Access token')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Forget access token' }))
+    expect(localStorage.getItem('parauta.access')).toBeNull()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('explains rate limits', async () => {
+    mockFetch({ ok: false, status: 429, json: async () => ({}) })
+    renderApp()
+    expect(await screen.findByRole('alert')).toHaveTextContent('rate limit')
   })
 })

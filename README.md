@@ -53,13 +53,15 @@ npm run build
 npm run dev:server
 ```
 
+Outside demo mode, `GET /api/notebooks` lists the owner's GitHub repositories that have issues enabled; the home page asks for the access token once and keeps it in the browser's local storage. During `npm run dev`, Vite proxies `/api` to the server on port 4173, so run `npm run dev:server` alongside it.
+
 Set `PARAUTA_DEMO=1` to run in demo mode: the server serves synthetic notebooks, issues and comments (under `/api/notebooks`) and needs no GitHub token. E2E tests and the public sample deployment use it.
 
 The GitHub endpoints under `/api/repos/:owner/:repo/issues` only answer requests whose `Host` header is allowed: `localhost`, `127.0.0.1` and `[::1]` by default. When serving under another name, set `PARAUTA_ALLOWED_HOSTS` to a comma-separated list of hostnames (any port) or `host:port` pairs, for example `PARAUTA_ALLOWED_HOSTS=parauta.example.com`. POST requests must send `Content-Type: application/json` and a same-origin `Origin`, if any.
 
 ### Restricting a self-hosted instance to its owner
 
-A self-hosted instance acts with the owner's GitHub token, so only the owner may use it. Set `PARAUTA_ACCESS_TOKEN` to a long random secret (for example the output of `openssl rand -hex 32`) in the server's environment. Outside demo mode, the token-backed endpoints (`/api/repos/...` and `/api/auth/status`) then answer only requests that send `Authorization: Bearer <that secret>`; others get `401`. If the variable is unset, these endpoints answer `503` (fail closed) and the server logs a warning at startup. `/api/health`, `/api/mode` and the static files stay open, and demo mode (`PARAUTA_DEMO=1`) needs no access token because it holds no GitHub token. Keep the secret out of the repository and serve the instance over HTTPS, since the bearer token is sent on every request. This is a simple shared-secret guard; the planned GitHub App sign-in will replace it.
+A self-hosted instance acts with the owner's GitHub token, so only the owner may use it. Set `PARAUTA_ACCESS_TOKEN` to a long random secret (for example the output of `openssl rand -hex 32`) in the server's environment. Outside demo mode, the token-backed endpoints (`/api/notebooks`, `/api/repos/...` and `/api/auth/status`) then answer only requests that send `Authorization: Bearer <that secret>`; others get `401`. If the variable is unset, these endpoints answer `503` (fail closed) and the server logs a warning at startup. `/api/health`, `/api/mode` and the static files stay open, and demo mode (`PARAUTA_DEMO=1`) needs no access token because it holds no GitHub token. Keep the secret out of the repository and serve the instance over HTTPS, since the bearer token is sent on every request. This is a simple shared-secret guard; the planned GitHub App sign-in will replace it.
 
 ## Sample deployment
 

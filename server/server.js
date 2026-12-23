@@ -120,6 +120,37 @@ function checkAccess(request, accessToken) {
   return null
 }
 
+const githubAuthMessage =
+  'GitHub rejected the server\'s token. Run "gh auth login" on the server or renew its token.'
+
+function sendGitHubError(response, error) {
+  if (error instanceof RequestError) {
+    sendJson(response, error.status, { error: error.message })
+  } else if (error instanceof GitHubRateLimitError) {
+    response.setHeader('retry-after', String(error.retryAfterSeconds))
+    sendJson(response, 429, { error: error.message })
+  } else if (error instanceof GitHubApiError && error.status === 401) {
+    // Distinct from 401 "Access token required", which is about the Parauta token.
+    sendJson(response, 502, { error: githubAuthMessage, code: 'github_auth' })
+  } else if (error instanceof GitHubApiError) {
+    const status = error.status === 404 ? 404 : 502
+    sendJson(response, status, { error: error.message })
+  } else if (error instanceof GitHubTokenError) {
+    sendJson(response, 502, { error: error.message, code: 'github_auth' })
+  } else {
+    console.error(`Unhandled error: ${error?.name}`)
+    sendJson(response, 500, { error: 'Internal error' })
+  }
+}
+
+async function respondWithGitHub(response, load) {
+  try {
+    sendJson(response, 200, await load())
+  } catch (error) {
+    sendGitHubError(response, error)
+  }
+}
+
 const repoRoute =
   /^\/api\/repos\/([\w.-]+)\/([\w.-]+)\/issues(?:\/(\d+)(\/comments)?)?$/
 
@@ -171,20 +202,7 @@ async function handleGitHubApi(request, response, github, url) {
       response.end()
     }
   } catch (error) {
-    if (error instanceof RequestError) {
-      sendJson(response, error.status, { error: error.message })
-    } else if (error instanceof GitHubRateLimitError) {
-      response.setHeader('retry-after', String(error.retryAfterSeconds))
-      sendJson(response, 429, { error: error.message })
-    } else if (error instanceof GitHubApiError) {
-      const status = [401, 404].includes(error.status) ? error.status : 502
-      sendJson(response, status, { error: error.message })
-    } else if (error instanceof GitHubTokenError) {
-      sendJson(response, 401, { error: error.message })
-    } else {
-      console.error(`Unhandled error: ${error?.name}`)
-      sendJson(response, 500, { error: 'Internal error' })
-    }
+    sendGitHubError(response, error)
   }
   return true
 }
@@ -241,7 +259,21 @@ export function createServer({
       (pathname === '/api/notebooks' || pathname.startsWith('/api/notebooks/'))
     ) {
       if (!demo) {
-        sendJson(response, 501, { error: 'Notebooks are only available in demo mode for now.' })
+        if (pathname !== '/api/notebooks') {
+          sendJson(response, 501, { error: 'Only the notebook list is available outside demo mode for now.' })
+          return
+        }
+        const rejection = checkApiRequest(request, allowedHosts)
+        if (rejection) {
+          sendJson(response, rejection.status, { error: rejection.error })
+          return
+        }
+        const denied = checkAccess(request, accessToken)
+        if (denied) {
+          sendJson(response, denied.status, { error: denied.error })
+          return
+        }
+        await respondWithGitHub(response, async () => github.listRepositories())
         return
       }
       let segments

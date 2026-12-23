@@ -1,11 +1,15 @@
 import { expect, test } from '@playwright/test'
 
-test('shows the hello-world page', async ({ page }) => {
+test('lists the notebooks on the home page', async ({ page }) => {
   await page.goto('/')
   expect(await page.evaluate(() => navigator.maxTouchPoints)).toBeGreaterThan(0)
   await expect(page.getByRole('heading', { name: 'Parauta' })).toBeVisible()
-  await expect(page.getByText('A notebook for every GitHub issue.')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Get started' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Garden journal' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Trip planner' })).toBeVisible()
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth,
+  )
+  expect(overflow).toBe(false)
 })
 
 test('serves synthetic notebooks in demo mode', async ({ request }) => {
@@ -13,4 +17,19 @@ test('serves synthetic notebooks in demo mode', async ({ request }) => {
   expect(notebooks.map((notebook: { id: string }) => notebook.id)).toContain(
     'demo/garden-journal',
   )
+})
+
+test('long notebook names do not overflow the page', async ({ page }) => {
+  const name = 'x'.repeat(100)
+  await page.route('**/api/notebooks', (route) =>
+    route.fulfill({
+      json: [{ id: `demo/${name}`, name, description: name, issueCount: 1 }],
+    }),
+  )
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name })).toBeVisible()
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth,
+  )
+  expect(overflow).toBe(false)
 })
