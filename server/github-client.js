@@ -1,6 +1,10 @@
+import { createHash } from 'node:crypto'
+
 const API_BASE = 'https://api.github.com'
 const REQUEST_TIMEOUT_MS = 15_000
 const MAX_PAGES = 10
+const MAX_CACHE_ENTRIES = 500
+const MAX_RETRY_AFTER_S = 3600
 
 function nextPagePath(response) {
   const link = response.headers?.get?.('link') ?? ''
@@ -18,11 +22,56 @@ export class GitHubApiError extends Error {
   }
 }
 
+export class GitHubRateLimitError extends GitHubApiError {
+  constructor(retryAfterSeconds) {
+    super(429, 'GitHub API rate limit exceeded')
+    this.name = 'GitHubRateLimitError'
+    this.retryAfterSeconds = retryAfterSeconds
+  }
+}
+
+// Returns the wait in seconds when the response signals a rate limit.
+function rateLimitWait(response, now) {
+  if (![403, 429].includes(response.status)) return null
+  const headers = response.headers
+  const retryAfter = Number(headers?.get?.('retry-after'))
+  if (Number.isFinite(retryAfter) && retryAfter > 0) {
+    return Math.min(Math.ceil(retryAfter), MAX_RETRY_AFTER_S)
+  }
+  const exhausted = headers?.get?.('x-ratelimit-remaining') === '0'
+  if (!exhausted && response.status === 403) return null
+  const reset = Number(headers?.get?.('x-ratelimit-reset'))
+  const wait = Number.isFinite(reset) && reset > 0 ? reset - now() / 1000 : 60
+  return Math.min(Math.max(Math.ceil(wait), 1), MAX_RETRY_AFTER_S)
+}
+
 // Thin GitHub REST client. The token is used only in the Authorization header
 // and never appears in results or error messages.
-export function createGitHubClient({ tokenProvider, fetchImpl = fetch }) {
+export function createGitHubClient({
+  tokenProvider,
+  fetchImpl = fetch,
+  now = Date.now,
+}) {
+  // Conditional GETs: a 304 answer doesn't count against the rate limit.
+  const cache = new Map()
+  let blockedUntil = 0
+
+  function remember(key, entry) {
+    cache.delete(key)
+    cache.set(key, entry)
+    if (cache.size > MAX_CACHE_ENTRIES) cache.delete(cache.keys().next().value)
+  }
+
   async function request(method, path, body) {
     const token = await tokenProvider()
+    const cacheKey =
+      method === 'GET'
+        ? `${createHash('sha256').update(token).digest('hex')} ${path}`
+        : null
+    const cached = cacheKey ? cache.get(cacheKey) : undefined
+    if (now() < blockedUntil && !cached) {
+      throw new GitHubRateLimitError(Math.ceil((blockedUntil - now()) / 1000))
+    }
     let response
     try {
       response = await fetchImpl(`${API_BASE}${path}`, {
@@ -32,6 +81,7 @@ export function createGitHubClient({ tokenProvider, fetchImpl = fetch }) {
         authorization: `Bearer ${token}`,
         'x-github-api-version': '2022-11-28',
         'user-agent': 'parauta',
+        ...(cached ? { 'if-none-match': cached.etag } : {}),
         ...(body ? { 'content-type': 'application/json' } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
@@ -39,6 +89,16 @@ export function createGitHubClient({ tokenProvider, fetchImpl = fetch }) {
       })
     } catch {
       throw new GitHubApiError(502, 'GitHub API is unreachable')
+    }
+    if (response.status === 304 && cached) {
+      remember(cacheKey, cached)
+      return { data: cached.data, next: cached.next }
+    }
+    const wait = rateLimitWait(response, now)
+    if (wait !== null) {
+      blockedUntil = now() + wait * 1000
+      if (cached) return { data: cached.data, next: cached.next }
+      throw new GitHubRateLimitError(wait)
     }
     if (!response.ok) {
       throw new GitHubApiError(
@@ -55,7 +115,10 @@ export function createGitHubClient({ tokenProvider, fetchImpl = fetch }) {
     if (data === null || typeof data !== 'object') {
       throw new GitHubApiError(502, 'GitHub API returned an invalid response')
     }
-    return { data, next: nextPagePath(response) }
+    const next = nextPagePath(response)
+    const etag = response.headers?.get?.('etag')
+    if (cacheKey && etag) remember(cacheKey, { etag, data, next })
+    return { data, next }
   }
 
   async function requestJson(method, path, body) {

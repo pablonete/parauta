@@ -373,3 +373,50 @@ test('a null JSON response from GitHub maps to 502', async () => {
     assert.equal((await fetch(`${base}/api/repos/o/r/issues/3`)).status, 502)
   })
 })
+
+test('revalidates cached reads with ETag and reuses the cached body on 304', async () => {
+  const seen = []
+  const fetchImpl = async (url, options) => {
+    seen.push(options.headers['if-none-match'])
+    if (options.headers['if-none-match'] === '"v1"') {
+      return new Response(null, { status: 304 })
+    }
+    return new Response(JSON.stringify([{ number: 1, title: 'A' }]), {
+      status: 200,
+      headers: { etag: '"v1"' },
+    })
+  }
+  await withApiServer({ tokenProvider: async () => 't', fetchImpl }, async (base) => {
+    for (let i = 0; i < 2; i += 1) {
+      const issues = await (await fetch(`${base}/api/repos/o/r/issues`)).json()
+      assert.equal(issues[0].title, 'A')
+    }
+    assert.deepEqual(seen, [undefined, '"v1"'])
+  })
+})
+
+test('reports GitHub rate limits as 429 with Retry-After and stops calling GitHub', async () => {
+  let calls = 0
+  const fetchImpl = async () => {
+    calls += 1
+    return new Response('{}', {
+      status: 403,
+      headers: { 'x-ratelimit-remaining': '0', 'retry-after': '30' },
+    })
+  }
+  await withApiServer({ tokenProvider: async () => 't', fetchImpl }, async (base) => {
+    for (let i = 0; i < 2; i += 1) {
+      const response = await fetch(`${base}/api/repos/o/r/issues`)
+      assert.equal(response.status, 429)
+      assert.ok(Number(response.headers.get('retry-after')) > 0)
+    }
+    assert.equal(calls, 1)
+  })
+})
+
+test('plain 403 without rate-limit signals is not treated as a rate limit', async () => {
+  const fetchImpl = async () => new Response('{}', { status: 403 })
+  await withApiServer({ tokenProvider: async () => 't', fetchImpl }, async (base) => {
+    assert.equal((await fetch(`${base}/api/repos/o/r/issues`)).status, 502)
+  })
+})
