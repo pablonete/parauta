@@ -14,11 +14,11 @@ type State =
   | { status: 'error'; message: string }
   | { status: 'ready'; notebooks: Notebook[] }
 
-const STORAGE_KEY = 'parauta.access'
+const STORAGE_NAME = 'parauta.access'
 
 function readStoredToken() {
   try {
-    return localStorage.getItem(STORAGE_KEY)
+    return localStorage.getItem(STORAGE_NAME)
   } catch {
     return null
   }
@@ -26,7 +26,7 @@ function readStoredToken() {
 
 function storeToken(token: string) {
   try {
-    localStorage.setItem(STORAGE_KEY, token)
+    localStorage.setItem(STORAGE_NAME, token)
   } catch {
     // Without storage the token only lasts for this page load.
   }
