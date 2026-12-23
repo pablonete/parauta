@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ThemeProvider } from '@primer/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -240,6 +240,15 @@ describe('App', () => {
     handle.focus()
     await userEvent.keyboard('{ArrowUp}')
     expect(handle).toHaveAttribute('aria-valuenow', '120')
+    for (let i = 0; i < 40; i++) await userEvent.keyboard('{ArrowUp}')
+    const tall = Number(handle.getAttribute('aria-valuenow'))
+    expect(tall + 28).toBeLessThanOrEqual(window.innerHeight / 2)
+    const originalHeight = window.innerHeight
+    window.innerHeight = 390
+    window.dispatchEvent(new Event('resize'))
+    await waitFor(() => expect(Number(handle.getAttribute('aria-valuenow')) + 28).toBeLessThanOrEqual(195))
+    window.innerHeight = originalHeight
+    window.dispatchEvent(new Event('resize'))
 
     await userEvent.click(screen.getByRole('button', { name: '← Pages' }))
     await userEvent.click(screen.getByRole('button', { name: '← Notebooks' }))
