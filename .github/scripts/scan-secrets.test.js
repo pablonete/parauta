@@ -116,7 +116,7 @@ test('files git would treat as binary are scanned as text', () => {
 test('very long lines are still scanned and token rules apply to lockfiles', () => {
   const long = 'a'.repeat(50000) + fakeToken + 'b'.repeat(50000)
   assert.equal(scanDiff(diffAdding(long), RULES)[0]?.rule, 'GitHub token')
-  const lock = ['+++ b/package-lock.json', '@@ -0,0 +1,2 @@', `+"resolved": "https://x/${fakeToken}"`, '+"v": "1.2.3.4"'].join('\n')
+  const lock = ['+++ b/package-lock.json', '@@ -0,0 +1,2 @@', `+"resolved": "https://x/${fakeToken}"`, '+"v": "1.2.3.4"'].join('\n') // secret-scan:allow (synthetic fixture)
   assert.deepEqual(scanDiff(lock, RULES).map((f) => f.rule), ['GitHub token'])
 })
 
