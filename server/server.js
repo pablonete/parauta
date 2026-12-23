@@ -4,7 +4,7 @@ import path from 'node:path'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 
-import { findNotebook, listNotebooks } from './demo-data.js'
+import { resolveDemoNotebookRequest } from './demo-data.js'
 import {
   createGitHubClient,
   GitHubApiError,
@@ -251,28 +251,8 @@ export function createServer({
         sendJson(response, 400, { error: 'Malformed URL' })
         return
       }
-      if (segments.length === 0) {
-        sendJson(response, 200, listNotebooks())
-        return
-      }
-      const notebook = findNotebook(`${segments[0]}/${segments[1]}`)
-      if (!notebook) {
-        sendJson(response, 404, { error: 'Notebook not found' })
-        return
-      }
-      const rest = segments.slice(2)
-      if (rest.length === 0) {
-        sendJson(response, 200, { ...notebook, issues: notebook.issues.map(({ comments: _comments, ...issue }) => issue) })
-        return
-      }
-      if (rest[0] === 'issues' && rest.length === 2) {
-        const issue = notebook.issues.find((item) => String(item.number) === rest[1])
-        if (issue) {
-          sendJson(response, 200, issue)
-          return
-        }
-      }
-      sendJson(response, 404, { error: 'Not found' })
+      const result = resolveDemoNotebookRequest(segments)
+      sendJson(response, result.status, result.body)
       return
     }
 
