@@ -64,6 +64,14 @@ async function errorMessage(response: Response) {
   return `Request failed (${response.status})`
 }
 
+export interface RecentIssue {
+  notebookId: string
+  notebookName: string
+  number: number
+  title: string
+  updatedAt: string
+}
+
 type Loaded<T> = Exclude<State, { status: 'ready' }> | { status: 'ready'; data: T }
 
 async function loadJson<T>(path: string, signal: AbortSignal): Promise<Loaded<T>> {
@@ -212,6 +220,11 @@ function useApi<T>(path: string) {
   return { state, reload }
 }
 
+function formatUpdated(value: string) {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(undefined, { dateStyle: 'medium' })
+}
+
 function pageIsNewer(a: Page, b: Page) {
   return Date.parse(b.updatedAt) - Date.parse(a.updatedAt)
 }
@@ -294,7 +307,13 @@ function NotebookView({ notebook, onBack }: { notebook: Notebook; onBack: () => 
 
 export default function App() {
   const [opened, setOpened] = useState<Notebook | null>(null)
-  const { state, reload } = useApi<Notebook[]>('/api/notebooks')
+  // Extra: when the recent issues can't load, the notebooks still show.
+  const { state: recentState, reload: reloadRecent } = useApi<RecentIssue[]>('/api/recent-issues')
+  const { state, reload: reloadNotebooks } = useApi<Notebook[]>('/api/notebooks')
+  const reload = () => {
+    reloadNotebooks()
+    reloadRecent()
+  }
   const [hiddenIds, setHiddenIds] = useState(readHidden)
   const [added, setAdded] = useState(readAdded)
 
@@ -314,6 +333,19 @@ export default function App() {
     setAdded(next)
     writeAdded(next)
   }
+  const hiddenLower = new Set(hiddenIds.map((id) => id.toLowerCase()))
+  const recentShown =
+    recentState.status === 'ready' && Array.isArray(recentState.data)
+      ? recentState.data
+          .filter(
+            (issue) =>
+              typeof issue?.notebookId === 'string' &&
+              typeof issue.number === 'number' &&
+              typeof issue.title === 'string' &&
+              !hiddenLower.has(issue.notebookId.toLowerCase()),
+          )
+          .slice(0, 5)
+      : []
   const { shown, hidden } =
     state.status === 'ready'
       ? visibleNotebooks(state.data, added, hiddenIds)
@@ -328,6 +360,23 @@ export default function App() {
       {opened ? (
         <NotebookView notebook={opened} onBack={() => setOpened(null)} />
       ) : (
+      <>
+      {recentShown.length > 0 && (
+        <section aria-labelledby="recent-heading" className="notebook-section">
+          <Heading as="h2" id="recent-heading" className="notebook-heading">Recently updated</Heading>
+          <ul className="notebook-list" role="list">
+            {recentShown.map((issue) => (
+              <li key={`${issue.notebookId}#${issue.number}`} className="notebook-card">
+                <Heading as="h3" className="notebook-name">{issue.title}</Heading>
+                <Text as="p" className="notebook-meta">
+                  {issue.notebookName} #{issue.number}
+                  {formatUpdated(issue.updatedAt) && ` · ${formatUpdated(issue.updatedAt)}`}
+                </Text>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <section aria-labelledby="notebooks-heading" className="notebook-section">
         <Heading as="h2" id="notebooks-heading" className="notebook-heading">Notebooks</Heading>
         {state.status !== 'locked' && readStoredToken() && (
@@ -400,6 +449,7 @@ export default function App() {
         )}
         {state.status === 'ready' && <AddNotebookForm onAdd={addNotebook} />}
       </section>
+      </>
       )}
     </main>
   )

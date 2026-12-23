@@ -1,4 +1,4 @@
-import { resolveDemoNotebookRequest } from '../server/demo-data.js'
+import { listRecentIssues, resolveDemoNotebookRequest } from '../server/demo-data.js'
 
 // Cloudflare Worker for the public sample instance. It always runs in demo
 // mode: synthetic data only, no GitHub token. Static files come from the
@@ -14,6 +14,11 @@ export default {
     if (pathname === '/api/health') return json(200, { status: 'ok' })
     if (pathname === '/api/mode') return json(200, { demo: true })
     if (pathname === '/api/auth/status') return json(200, { authenticated: true })
+
+    if (pathname === '/api/recent-issues') {
+      if (request.method !== 'GET') return new Response(null, { status: 405 })
+      return json(200, listRecentIssues())
+    }
 
     if (pathname === '/api/notebooks' || pathname.startsWith('/api/notebooks/')) {
       if (request.method !== 'GET') return new Response(null, { status: 405 })

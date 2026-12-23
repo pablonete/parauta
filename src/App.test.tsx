@@ -43,6 +43,47 @@ describe('App', () => {
     expect(screen.getByText('1 page')).toBeInTheDocument()
   })
 
+  it('lists the recently updated issues', async () => {
+    const fetchMock = vi.fn(async (url: string) => ({
+      ok: true,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: async () =>
+        url === '/api/recent-issues'
+          ? [
+              {
+                notebookId: 'demo/a',
+                notebookName: 'Alpha',
+                number: 7,
+                title: 'Water the plants',
+                updatedAt: '2026-03-12T09:00:00Z',
+              },
+            ]
+          : [],
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    renderApp()
+    expect(await screen.findByRole('heading', { name: 'Water the plants' })).toBeInTheDocument()
+    expect(screen.getByText(/Alpha #7/)).toBeInTheDocument()
+  })
+
+  it('still shows notebooks when recent issues fail to load', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url === '/api/recent-issues'
+          ? Promise.reject(new Error('boom'))
+          : {
+              ok: true,
+              headers: new Headers({ 'content-type': 'application/json' }),
+              json: async () => [{ id: 'o/a', name: 'Alpha', description: null, issueCount: null }],
+            },
+      ),
+    )
+    renderApp()
+    expect(await screen.findByRole('heading', { name: 'Alpha' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Recently updated' })).not.toBeInTheDocument()
+  })
+
   it('shows an empty state', async () => {
     mockFetch({ ok: true, json: async () => [] })
     renderApp()
@@ -104,7 +145,7 @@ describe('App', () => {
     expect(screen.queryByLabelText('Access token')).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Forget access token' }))
     expect(localStorage.getItem('parauta.access')).toBeNull()
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(4)
   })
 
   it('explains rate limits', async () => {

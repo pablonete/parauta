@@ -194,6 +194,27 @@ test('serves the open issues of a notebook with labels and assignee outside demo
   })
 })
 
+test('lists recent issues, skipping pull requests, outside demo mode', async () => {
+  const { fetchImpl } = fakeGitHub({
+    'GET /issues': [
+      { number: 3, title: 'PR', pull_request: {}, repository: { full_name: 'o/a' } },
+      { number: 2, title: 'Newer', updated_at: 'U2', repository: { full_name: 'o/a' } },
+      { number: 1, title: 'Older', updated_at: 'U1', repository: { full_name: 'o/b' } },
+    ],
+  })
+  const options = { tokenProvider: async () => 't', fetchImpl, demo: false, accessToken: 'k' }
+  await withServer(options, async (base) => {
+    assert.equal(await rawRequest(base, { path: '/api/recent-issues' }), 401)
+    const response = await fetch(`${base}/api/recent-issues`, {
+      headers: { authorization: 'Bearer k' },
+    })
+    assert.deepEqual(await response.json(), [
+      { notebookId: 'o/a', notebookName: 'o/a', number: 2, title: 'Newer', updatedAt: 'U2' },
+      { notebookId: 'o/b', notebookName: 'o/b', number: 1, title: 'Older', updatedAt: 'U1' },
+    ])
+  })
+})
+
 test('malformed notebook URLs do not crash the server', async () => {
   await withServer({ demo: true }, async (base) => {
     assert.equal((await fetch(`${base}/api/notebooks/%`)).status, 400)

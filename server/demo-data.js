@@ -71,6 +71,27 @@ export function listNotebooks() {
   }))
 }
 
+// More than the home page shows: it drops hidden notebooks before cutting the list.
+export const RECENT_ISSUES_LIMIT = 30
+
+// The most recently updated open issues across all notebooks.
+export function listRecentIssues() {
+  return demoNotebooks
+    .flatMap((notebook) =>
+      notebook.issues
+        .filter((issue) => issue.state === 'open')
+        .map((issue) => ({
+          notebookId: notebook.id,
+          notebookName: notebook.name,
+          number: issue.number,
+          title: issue.title,
+          updatedAt: issue.updatedAt,
+        })),
+    )
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .slice(0, RECENT_ISSUES_LIMIT)
+}
+
 export function findNotebook(id) {
   return demoNotebooks.find((notebook) => notebook.id === id)
 }

@@ -6,6 +6,9 @@ test('lists the notebooks on the home page', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Parauta' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Garden journal' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Trip planner' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Recently updated' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Fix the watering schedule' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Sketch the coastal route' })).toBeVisible()
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth > window.innerWidth,
   )
