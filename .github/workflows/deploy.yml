@@ -10,7 +10,6 @@ on:
 permissions:
   contents: read
   deployments: write
-  issues: write
 
 # One deploy at a time, every run queued (up to the maximum) instead of a newer
 # pending run replacing an older one. Queue order is the order CI finished, not
@@ -27,7 +26,9 @@ jobs:
     env:
       SAMPLE_URL: ${{ vars.SAMPLE_URL }}
       TARGET_SHA: ${{ github.event.workflow_run.head_sha }}
-      GH_TOKEN: ${{ github.token }}
+    outputs:
+      health_failed: ${{ steps.result.outputs.health_failed }}
+      rollback: ${{ steps.result.outputs.rollback }}
     steps:
       - name: Check deployment configuration
         id: config
@@ -48,6 +49,8 @@ jobs:
       - name: Skip commits older than the deployed one
         id: order
         if: steps.config.outputs.configured == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           # Assigned first so an API failure fails the step instead of skipping the check.
           ids=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=sample&per_page=20" --jq '.[].id')
@@ -93,7 +96,13 @@ jobs:
       - name: Health check
         id: health
         if: steps.order.outputs.deploy == 'true'
-        run: node .github/scripts/health-check.js "$SAMPLE_URL"
+        run: |
+          # Commits older than the script (queued runs) fall back to a single request.
+          if [ -f .github/scripts/health-check.js ]; then
+            node .github/scripts/health-check.js "$SAMPLE_URL"
+          else
+            curl --fail --silent --show-error --max-time 10 "${SAMPLE_URL%/}/api/health" | grep -q '"status":"ok"'
+          fi
       - name: Roll back
         id: rollback
         if: ${{ failure() && steps.health.outcome == 'failure' }}
@@ -105,23 +114,49 @@ jobs:
             echo "::error::Rollback failed. This is expected on the very first deploy, which has no previous version. Fix the instance manually."
             exit 1
           fi
-      - name: Report failed deploy
-        if: ${{ failure() && steps.health.outcome == 'failure' }}
+      - name: Record result
+        id: result
+        if: always()
         run: |
-          if [ "${{ steps.rollback.outcome }}" = "success" ]; then
-            outcome="The previous version was restored by an automatic rollback."
-          else
-            outcome="The automatic rollback failed; the instance may still be serving the broken version and needs manual attention."
-          fi
-          gh issue create \
-            --title "Sample deploy failed its health check: ${TARGET_SHA:0:7}" \
-            --label agent-feedback \
-            --body "Deploying $TARGET_SHA failed the \`/api/health\` check. $outcome
-
-          Workflow run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          echo "health_failed=${{ steps.health.outcome == 'failure' }}" >> "$GITHUB_OUTPUT"
+          echo "rollback=${{ steps.rollback.outcome }}" >> "$GITHUB_OUTPUT"
       - name: Record deployment
         if: ${{ steps.health.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           id=$(jq -n --arg ref "$TARGET_SHA" '{ref: $ref, environment: "sample", auto_merge: false, required_contexts: [], description: "Sample instance"}' \
             | gh api "repos/$GITHUB_REPOSITORY/deployments" --input - --jq .id)
           gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" -f state=success -f environment_url="$SAMPLE_URL" >/dev/null
+
+  # Separate job so only it holds a token that can write issues; the deploy job
+  # runs npm and wrangler with a token limited to deployments.
+  report:
+    needs: deploy
+    if: ${{ always() && needs.deploy.outputs.health_failed == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TARGET_SHA: ${{ github.event.workflow_run.head_sha }}
+      ROLLBACK: ${{ needs.deploy.outputs.rollback }}
+    steps:
+      - name: Open an issue for the failed deploy
+        run: |
+          title="Sample deploy failed its health check: ${TARGET_SHA:0:7}"
+          existing=$(gh issue list --state open --label agent-feedback --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          if [ "$ROLLBACK" = "success" ]; then
+            outcome="The previous version was restored by an automatic rollback."
+          else
+            outcome="The automatic rollback failed; the instance may still be serving the broken version and needs manual attention."
+          fi
+          body="Deploying $TARGET_SHA failed the \`/api/health\` check. $outcome
+
+          Workflow run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "$body"
+          else
+            gh issue create --title "$title" --label agent-feedback --body "$body"
+          fi
