@@ -53,6 +53,8 @@ npm run build
 npm run dev:server
 ```
 
+Set `PARAUTA_DEMO=1` to run in demo mode: the server serves synthetic notebooks, issues and comments (under `/api/notebooks`) and needs no GitHub token. E2E tests and the public sample deployment use it.
+
 ## Verification
 
 Run the complete local verification suite:
@@ -60,3 +62,5 @@ Run the complete local verification suite:
 ```sh
 npm run verify
 ```
+
+Visual tests (`e2e/visual.spec.ts`) compare screenshots of key screens at the phone and tablet viewports, in portrait and landscape. Run them alone with `npm run test:visual`. Update baselines only intentionally with `npm run test:visual:update`, and explain why in the PR.

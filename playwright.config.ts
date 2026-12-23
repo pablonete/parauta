@@ -5,6 +5,7 @@ export default defineConfig({
   fullyParallel: true,
   retries: process.env.CI ? 2 : 0,
   reporter: [['list'], ['json', { outputFile: 'playwright-report/results.json' }]],
+  expect: { toHaveScreenshot: { animations: 'disabled', caret: 'hide' } },
   use: {
     baseURL: 'http://127.0.0.1:4173',
     hasTouch: true,
@@ -18,6 +19,7 @@ export default defineConfig({
   ],
   webServer: {
     command: 'npm run dev:server',
+    env: { PARAUTA_DEMO: '1' },
     url: 'http://127.0.0.1:4173/api/health',
     reuseExistingServer: false,
   },

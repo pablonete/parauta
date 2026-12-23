@@ -24,6 +24,7 @@ jobs:
       - run: npm run verify
       - name: Upload Playwright report
         if: ${{ !cancelled() }}
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: playwright-results
@@ -69,4 +70,4 @@ jobs:
               runUrl: `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`,
               ref: context.ref,
             });
-            for (const result of results) core.info(`${result.action} #${result.number}: ${result.title}`);
+            for (const result of results) core.info(result.action === "skipped" ? `Comment cap reached on #${result.number}, not commenting: ${result.title}` : `${result.action} #${result.number}: ${result.title}`);
