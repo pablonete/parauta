@@ -63,10 +63,12 @@ export function createGitHubClient({
     if (cache.size > MAX_CACHE_ENTRIES) cache.delete(cache.keys().next().value)
   }
 
-  async function request(method, path, body, { allowEmpty = false } = {}) {
+  // `fresh` skips the ETag cache entirely: no conditional request, no cached
+  // fallback when rate limited, and the answer isn't stored.
+  async function request(method, path, body, { allowEmpty = false, fresh = false } = {}) {
     const token = await tokenProvider()
     const cacheKey =
-      method === 'GET'
+      method === 'GET' && !fresh
         ? `${createHash('sha256').update(token).digest('hex')} ${path}`
         : null
     const cached = cacheKey ? cache.get(cacheKey) : undefined
@@ -190,10 +192,11 @@ export function createGitHubClient({
       return comments.map(toComment)
     },
     // Newest comments only (the last two pages), so lookups still work on
-    // issues with more comments than listComments follows.
+    // issues with more comments than listComments follows. Always fresh: a
+    // stale list would hide a comment that was just posted.
     async listRecentComments(owner, repo, number) {
       const base = `${repoPath(owner, repo)}/issues/${number}/comments?per_page=100`
-      const first = await request('GET', base)
+      const first = await request('GET', base, undefined, { fresh: true })
       if (!Array.isArray(first.data)) {
         throw new GitHubApiError(502, 'GitHub API returned an invalid response')
       }
@@ -203,7 +206,7 @@ export function createGitHubClient({
       if (lastPage > 2) pages.unshift(lastPage - 1)
       const comments = lastPage > 2 ? [] : [...first.data]
       for (const page of pages) {
-        const result = await request('GET', `${base}&page=${page}`)
+        const result = await request('GET', `${base}&page=${page}`, undefined, { fresh: true })
         if (!Array.isArray(result.data)) {
           throw new GitHubApiError(502, 'GitHub API returned an invalid response')
         }

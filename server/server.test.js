@@ -865,4 +865,53 @@ test('image comments map a rejected GitHub token to 502 github_auth', async () =
     assert.equal(response.status, 502)
     assert.equal((await response.json()).code, 'github_auth')
   })
+
+// ETags that, like GitHub's, do not cover the Link header.
+function withEtags(fetchImpl, { rateLimitWhen = () => false } = {}) {
+  return async (url, options) => {
+    const parsed = new URL(url)
+    if (options.method !== 'GET' || !parsed.pathname.endsWith('/comments')) {
+      return fetchImpl(url, options)
+    }
+    if (rateLimitWhen()) {
+      return new Response('{}', { status: 429, headers: { 'retry-after': '60' } })
+    }
+    const response = await fetchImpl(url, options)
+    const items = await response.clone().json()
+    const etag = `"${parsed.searchParams.get('page') ?? 1}-${items.length}"`
+    if (options.headers['if-none-match'] === etag) return new Response(null, { status: 304 })
+    const headers = new Headers(response.headers)
+    headers.set('etag', etag)
+    return new Response(JSON.stringify(items), { status: 200, headers })
+  }
+}
+
+test('the confirmation lookup is not served from a stale ETag cache', async () => {
+  const store = fakeCommentStore({ failAfterCreate: true, existing: 200 })
+  const fetchImpl = withEtags(store.fetchImpl)
+  await withApiServer(
+    { tokenProvider: async () => 't', fetchImpl, runGh: store.runGh },
+    async (base) => {
+      assert.equal((await postWithImages(base)).status, 201)
+      assert.equal((await postWithImages(base)).status, 200)
+      assert.equal(store.ghCalls.length, 1)
+      assert.equal(store.comments.length, 201)
+    },
+  )
+})
+
+test('a rate-limited lookup never falls back to a cached list and reposts', async () => {
+  const store = fakeCommentStore({ failAfterCreate: true })
+  const fetchImpl = withEtags(store.fetchImpl, { rateLimitWhen: () => store.ghCalls.length > 0 })
+  await withApiServer(
+    { tokenProvider: async () => 't', fetchImpl, runGh: store.runGh },
+    async (base) => {
+      assert.equal((await postWithImages(base)).status, 502)
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        assert.notEqual((await postWithImages(base)).status, 201)
+      }
+      assert.equal(store.ghCalls.length, 1)
+      assert.equal(store.comments.length, 1)
+    },
+  )
 })
