@@ -1,0 +1,7 @@
+node_modules
+dist
+.git
+e2e
+review-screenshots
+playwright-report
+test-results

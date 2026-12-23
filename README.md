@@ -79,6 +79,19 @@ Known limit: completeness is judged by counting images in the comment. If someon
 
 The public sample instance runs in demo mode as a Cloudflare Worker with static assets (`wrangler.jsonc`, `worker/index.js`). The `Deploy sample instance` workflow runs after `CI` succeeds on a push to `main`, builds that exact commit, deploys it, checks `/api/health` and rolls back to the previous version if the check fails and opens an `agent-feedback` issue (the check is `.github/scripts/health-check.js`, unit-tested). Deploys run one at a time and never move the instance to an older commit than the last deployed one (recorded as a GitHub deployment in the `sample` environment). Runs queue while another deploy is running, and a queued run for a commit older than the deployed one is skipped, so the instance only moves forward; a superseded commit is therefore never deployed after a newer one. If recording a deployment fails, the order check compares against the previous recorded commit until the next success. To enable it in a fork, set the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` and the repository variable `SAMPLE_URL` (the public URL of the Worker); without them the workflow skips the deploy.
 
+## Release image
+
+Every commit on `main` that passes CI is published as a container image to `ghcr.io/pablonete/parauta` by the `Publish release image` workflow (`Dockerfile`), tagged `sha-<full commit sha>` and `latest`. A self-hosted server pulls it on a schedule and restarts when the digest changes:
+
+```sh
+docker pull ghcr.io/pablonete/parauta:latest
+docker run -d --init --name parauta -p 127.0.0.1:4173:4173 \
+  -e GH_TOKEN=YOUR_GITHUB_TOKEN -e PARAUTA_ACCESS_TOKEN=YOUR_SECRET -e PARAUTA_ALLOWED_HOSTS=parauta.example.com \
+  ghcr.io/pablonete/parauta:latest
+```
+
+The image listens on `0.0.0.0:4173` inside the container (`HOST`, `PORT`) and has a Docker health check on `/api/health`. Outside demo mode the server needs a GitHub token: set `GH_TOKEN` (or `GITHUB_TOKEN`) in the container environment, since the image has no `gh` CLI to sign in with. Posting images in comments runs `gh issue comment --attach`, so it also needs a derived image that installs `gh`; everything else works without it. To update, pull and recreate the container (`docker rm -f` then `docker run`); `docker restart` keeps running the old image. To roll back, run an earlier `sha-` tag. `latest` only ever moves forward to a newer commit. Set the package visibility to public in GitHub's package settings for anonymous pulls.
+
 ## Verification
 
 Run the complete local verification suite:
