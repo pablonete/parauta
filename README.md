@@ -70,3 +70,5 @@ npm run verify
 ```
 
 Visual tests (`e2e/visual.spec.ts`) compare screenshots of key screens at the phone and tablet viewports, in portrait and landscape. Run them alone with `npm run test:visual`. Update baselines only intentionally with `npm run test:visual:update`, and explain why in the PR.
+
+Reviewers capture phone and tablet screenshots of the changed screens with `REVIEW_PATHS=/,/some/path npm run review:screenshots` (demo mode, synthetic data). It rebuilds the app first and fails if a path doesn't return an OK response. Each run clears `review-screenshots/` and writes one PNG per path and viewport (phone and tablet, portrait and landscape).

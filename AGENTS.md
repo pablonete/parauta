@@ -47,6 +47,7 @@ How the agent review works:
   - search the whole repository for callers, consumers, tests, docs, workflows and configuration that depend on what the PR changes;
   - check shared modules, public APIs, data formats, CI workflows and AGENTS.md rules the change could break;
   - check phone and tablet behaviour, as section 6 requires.
+- For PRs that change what users see, the reviewer runs `REVIEW_PATHS=<comma-separated app paths> npm run review:screenshots`, looks at the phone and tablet PNGs in `review-screenshots/`, and attaches them to the PR (see the `github-pr-media` skill). Only synthetic demo data may appear in them (section 1). Skip this for PRs with no visible change and say so in the verdict.
 - The reviewer posts its verdict as a PR comment, stating which model it used, what it searched, any side effects found, and whether the PR is ready to merge. A PR with an unresolved side effect is NOT READY. A GitHub approval is not needed: all agents act with the owner's token, and GitHub doesn't let an author approve their own PR.
 - The coordinator arranges the review and merges once the review says it's ready. Never ask the owner to arrange a review.
 
