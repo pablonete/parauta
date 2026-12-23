@@ -88,3 +88,27 @@ test('opens a page and switches issue and repository from the header', async ({ 
   )
   expect(overflow).toBe(false)
 })
+
+test('long repository and issue names do not overflow the page view', async ({ page }) => {
+  const name = 'x'.repeat(60)
+  const id = `demo/${name}`
+  await page.route('**/api/notebooks', (route) =>
+    route.fulfill({ json: [{ id, name: id, description: null, issueCount: 1 }] }),
+  )
+  await page.route('**/api/recent-issues', (route) => route.fulfill({ json: [] }))
+  await page.route(`**/api/notebooks/${id}/issues`, (route) =>
+    route.fulfill({
+      json: [
+        { number: 1, title: name, state: 'open', body: name, labels: [{ name, color: null }], assignee: { login: name, avatarUrl: null }, updatedAt: '2026-03-12T09:00:00Z' },
+      ],
+    }),
+  )
+  await page.goto('/')
+  await page.getByRole('button', { name: id, exact: true }).click()
+  await page.getByRole('button', { name }).click()
+  await expect(page.getByLabel('Issue')).toBeVisible()
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+  )
+  expect(overflow).toBe(false)
+})

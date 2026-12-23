@@ -287,7 +287,7 @@ function PageView({
   return (
     <article aria-label={`Page #${page.number}`} className="notebook-section">
       <header className="page-header">
-        <Button onClick={onBack}>← {notebook.name}</Button>
+        <Button onClick={onBack}>← Pages</Button>
         <div className="page-nav">
           <select
             aria-label="Repository"

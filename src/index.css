@@ -196,6 +196,7 @@ body {
   flex: 1 1 200px;
   min-width: 0;
   max-width: 100%;
+  min-height: 44px;
   padding: 5px 8px;
   font: inherit;
   border: 1px solid #d0d7de;
@@ -205,5 +206,15 @@ body {
 .page-body {
   margin-top: 16px;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.page-header > * {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.page-assignee > span {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
