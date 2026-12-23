@@ -442,6 +442,7 @@ function PageView({
         )}
         <Button
           ref={commentsPanelTriggerRef}
+          className="comments-panel-trigger"
           aria-controls="comments-panel"
           aria-expanded={commentsPanelOpen}
           onClick={() => setCommentsPanelOpen(true)}

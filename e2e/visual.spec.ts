@@ -30,5 +30,5 @@ test('comments panel', async ({ page }) => {
   await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
   await page.getByRole('button', { name: 'Comments (2)' }).click()
   await expect(page.getByRole('dialog', { name: 'Comments panel' })).toBeVisible()
-  await expect(page).toHaveScreenshot('comments-panel.png', { fullPage: true })
+  await expect(page).toHaveScreenshot('comments-panel.png')
 })

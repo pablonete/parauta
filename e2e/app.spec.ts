@@ -108,6 +108,8 @@ test('opens the comments panel and expands and collapses each comment', async ({
   await trigger.click()
   const panel = page.getByRole('dialog', { name: 'Comments panel' })
   await expect(panel).toBeVisible()
+  const triggerHeight = await trigger.evaluate((element) => element.getBoundingClientRect().height)
+  expect(triggerHeight).toBeGreaterThanOrEqual(44)
   const closeButton = page.getByRole('button', { name: 'Close comments', exact: true })
   const closeButtonHeight = await closeButton.evaluate(
     (element) => element.getBoundingClientRect().height,
