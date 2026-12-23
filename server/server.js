@@ -329,10 +329,10 @@ export function createServer({
         }
         await respondWithGitHub(response, async () => {
           if (!notebookPath) return github.listRepositories()
-          if (pathname.endsWith('/comments')) {
+          if (notebookPath[4]) {
             return github.listComments(notebookPath[1], notebookPath[2], notebookPath[4])
           }
-          if (pathname.endsWith('/issues')) {
+          if (notebookPath[3] === '/issues') {
             return github.listIssues(notebookPath[1], notebookPath[2])
           }
           return github.getRepository(notebookPath[1], notebookPath[2])
