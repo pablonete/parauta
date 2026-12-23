@@ -18,6 +18,11 @@ on:
 permissions:
   contents: read
 
+# Runs unmerged PR code from a workflow_dispatch, which could otherwise write to
+# main's Actions cache that deploy.yml restores before using the Cloudflare token.
+# The cache service enforces this: no restores and no saves.
+cache-mode: none
+
 concurrency:
   group: ci-stacked-${{ inputs.pr }}
   cancel-in-progress: true
