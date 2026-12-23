@@ -22,3 +22,52 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run verify
+      - name: Upload Playwright report
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results
+          path: playwright-report/results.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  track-flaky-tests:
+    # Not a required check. Kept separate so test and install code never sees an issues-write token.
+    needs: verify
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    concurrency:
+      group: track-flaky-tests
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - uses: actions/download-artifact@v4
+        with:
+          name: playwright-results
+          path: playwright-report
+        continue-on-error: true
+      - name: Track flaky tests
+        if: ${{ hashFiles('playwright-report/results.json') != '' }}
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require("node:fs");
+            const { trackFlakyTests } = await import(`${process.env.GITHUB_WORKSPACE}/.github/scripts/flaky-tests.js`);
+            const report = JSON.parse(fs.readFileSync("playwright-report/results.json", "utf8"));
+            const { owner, repo } = context.repo;
+            const results = await trackFlakyTests({
+              report,
+              github,
+              owner,
+              repo,
+              runUrl: `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`,
+              ref: context.ref,
+            });
+            for (const result of results) core.info(result.action === "skipped" ? `Comment cap reached on #${result.number}, not commenting: ${result.title}` : `${result.action} #${result.number}: ${result.title}`);
