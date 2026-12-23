@@ -9,7 +9,7 @@ const ALLOW_MARKER = 'secret-scan:allow'
 const SKIPPED_FILES = new Set(['package-lock.json'])
 
 const octet = '(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)'
-const ipv4 = new RegExp(`(?<![\\w.])${octet}(?:\\.${octet}){3}(?![\\w]|\\.\\d)`, 'g')
+const ipv4 = new RegExp(`(?<![\\w.]|[A-Za-z]\\/)${octet}(?:\\.${octet}){3}(?![\\w]|\\.\\d)`, 'g')
 const PUBLIC_DOC_IPS = [/^127\./, /^0\.0\.0\.0$/, /^255\.255\.255\.255$/, /^192\.0\.2\./, /^198\.51\.100\./, /^203\.0\.113\./]
 
 export const RULES = [
@@ -17,17 +17,21 @@ export const RULES = [
   { name: 'GitHub token', pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})\b/ },
   { name: 'AWS access key id', pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/ },
   { name: 'Slack token', pattern: /\bxox[abprs]-[A-Za-z0-9-]{10,}\b/ },
-  { name: 'API key', pattern: /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{16,}\b/ },
+  { name: 'API key', pattern: /\b(?:(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|sk-(?:proj-|ant-)[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9]{32,})/ },
   { name: 'Google API key', pattern: /\bAIza[0-9A-Za-z_-]{35}\b/ },
   { name: 'JSON web token', pattern: /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/ },
   {
     name: 'hard-coded credential',
-    pattern: /\b(?:password|passwd|secret|token|api[_-]?key)\b["']?\s*[:=]\s*["'][^"'\s$<{][^"'\s]{11,}["']/i,
+    pattern: /(?:password|passwd|secret|token|api[_-]?key|access[_-]?key)[\w-]*["']?\s*[:=]\s*["'][^"'\s$<{][^"'\s]{11,}["']/i,
+  },
+  {
+    name: 'hard-coded credential in an env-style assignment',
+    pattern: /^\s*(?:export\s+)?[A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|ACCESS_?KEY)[A-Z0-9_]*\s*=\s*[^\s"'$<{(][^\s"']{11,}\s*$/,
   },
   { name: 'URL with embedded credentials', pattern: /\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:[^\s/@]{3,}@[^\s/]+/i },
   {
     name: 'private hostname',
-    pattern: /\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:internal|intranet|lan|corp|home\.arpa|local|private)\b(?![-\w])/i,
+    pattern: /(?<![\w.-])[a-z0-9-]+(?:\.[a-z0-9-]+)+\.(?:internal|intranet|lan|corp|home\.arpa|local|private)(?![\w-]|\.\w)/i,
   },
   {
     name: 'IP address',
@@ -41,7 +45,14 @@ export function loadExtraRules(env = process.env) {
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean)
-    .map((source, index) => ({ name: `owner pattern #${index + 1}`, pattern: new RegExp(source, 'i') }))
+    .map((source, index) => {
+      try {
+        return { name: `owner pattern #${index + 1}`, pattern: new RegExp(source, 'i') }
+      } catch {
+        // Never echo the pattern: it may itself be private.
+        throw new Error(`EXTRA_SECRET_PATTERNS pattern #${index + 1} is not a valid regular expression`)
+      }
+    })
 }
 
 export function scanLine(line, rules) {
@@ -52,28 +63,40 @@ export function scanLine(line, rules) {
 }
 
 // Returns { file, line, rule } findings for the lines added in a unified diff.
+// Hunk line counts decide what is content, so an added line that starts with
+// "++ " is never mistaken for a "+++" file header.
 export function scanDiff(diff, rules) {
   const findings = []
   let file = null
   let lineNumber = 0
+  let oldLeft = 0
+  let newLeft = 0
   for (const raw of diff.split('\n')) {
+    if (oldLeft > 0 || newLeft > 0) {
+      if (raw.startsWith('+')) {
+        if (file && !SKIPPED_FILES.has(file)) {
+          for (const rule of scanLine(raw.slice(1), rules)) findings.push({ file, line: lineNumber, rule })
+        }
+        lineNumber++
+        newLeft--
+      } else if (raw.startsWith('-')) {
+        oldLeft--
+      } else if (raw.startsWith(' ')) {
+        lineNumber++
+        oldLeft--
+        newLeft--
+      }
+      continue
+    }
     if (raw.startsWith('+++ ')) {
       file = raw === '+++ /dev/null' ? null : raw.slice(6)
       continue
     }
-    const hunk = /^@@ -\S+ \+(\d+)/.exec(raw)
+    const hunk = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(raw)
     if (hunk) {
-      lineNumber = Number(hunk[1])
-      continue
-    }
-    if (!file || raw.startsWith('---')) continue
-    if (raw.startsWith('+')) {
-      if (!SKIPPED_FILES.has(file)) {
-        for (const rule of scanLine(raw.slice(1), rules)) findings.push({ file, line: lineNumber, rule })
-      }
-      lineNumber++
-    } else if (raw.startsWith(' ')) {
-      lineNumber++
+      oldLeft = hunk[1] === undefined ? 1 : Number(hunk[1])
+      lineNumber = Number(hunk[2])
+      newLeft = hunk[3] === undefined ? 1 : Number(hunk[3])
     }
   }
   return findings
