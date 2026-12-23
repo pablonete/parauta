@@ -60,6 +60,7 @@ jobs:
                         assignees(first: 20) { nodes { login } }
                         subIssuesSummary { total }
                         blockedBy(first: 50) { nodes { number state } }
+                        closedByPullRequestsReferences(first: 5, includeClosedPrs: false) { nodes { isDraft state } }
                       }
                       pageInfo { endCursor hasNextPage }
                     }
@@ -74,9 +75,21 @@ jobs:
             } while (after);
 
             const tasks = issues.filter((issue) => issue.subIssuesSummary.total === 0);
+            const linkedPullRequestStatus = (issue) => {
+              const open = issue.closedByPullRequestsReferences.nodes.filter((pr) => pr.state === "OPEN");
+              if (open.length === 0) return undefined;
+              return open.some((pr) => !pr.isDraft) ? "In review" : "In progress";
+            };
             const inProgress = tasks
-              .filter((issue) => ["In progress", "In review"].includes(issue.status?.name))
-              .map((issue) => ({ number: issue.number, title: issue.title, status: issue.status.name }));
+              .map((issue) => ({
+                number: issue.number,
+                title: issue.title,
+                status:
+                  ["In progress", "In review"].includes(issue.status?.name)
+                    ? issue.status.name
+                    : linkedPullRequestStatus(issue)
+              }))
+              .filter((issue) => issue.status);
             const isOwnerAssigned = (issue) =>
               issue.assignees.nodes.some((assignee) => assignee.login.toLowerCase() === owner.toLowerCase());
             const hasOpenBlockers = (issue) => issue.blockedBy.nodes.some((blocker) => blocker.state === "OPEN");

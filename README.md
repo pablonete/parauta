@@ -10,7 +10,8 @@ The factory automatically refreshes this status and proposes README changes in a
 
 ### In progress
 
-- No issues are currently in progress.
+- [#21 Show the factory's state in the README](https://github.com/pablonete/parauta/issues/21) — In review
+- [#23 Add unit tests](https://github.com/pablonete/parauta/issues/23) — In progress
 
 ### Blocked or awaiting owner action
 
