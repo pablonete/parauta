@@ -6,7 +6,10 @@ import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 
 const ALLOW_MARKER = 'secret-scan:allow'
-const SKIPPED_FILES = new Set(['package-lock.json'])
+// Lockfiles are only checked for token-like rules; versions and hosts there are noise.
+const LOCKFILES = new Set(['package-lock.json'])
+const LOCKFILE_SKIPPED_RULES = new Set(['IP address', 'private hostname'])
+const CHUNK = 4000
 
 const octet = '(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)'
 const ipv4 = new RegExp(`(?<![\\w.]|[A-Za-z]\\/)${octet}(?:\\.${octet}){3}(?![\\w]|\\.\\d)`, 'g')
@@ -26,7 +29,7 @@ export const RULES = [
   },
   {
     name: 'hard-coded credential in an env-style assignment',
-    pattern: /^\s*(?:export\s+)?[A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|ACCESS_?KEY)[A-Z0-9_]*\s*=\s*[^\s"'$<{(][^\s"']{11,}\s*$/,
+    pattern: /^\s*(?:-\s+)?(?:export\s+)?[A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|ACCESS_?KEY)[A-Z0-9_]*\s*=\s*(?!\d+(?:\s|$))[^\s"'$<{(][^\s"'(]{11,}(?:\s+#.*)?\s*$/,
   },
   { name: 'URL with embedded credentials', pattern: /\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:[^\s/@]{3,}@[^\s/]+/i },
   {
@@ -55,10 +58,14 @@ export function loadExtraRules(env = process.env) {
     })
 }
 
+// Very long lines are scanned in overlapping windows to bound regular expression time.
 export function scanLine(line, rules) {
   if (line.includes(ALLOW_MARKER)) return []
+  const windows = []
+  if (line.length <= CHUNK * 2) windows.push(line)
+  else for (let i = 0; i < line.length; i += CHUNK / 2) windows.push(line.slice(i, i + CHUNK))
   return rules
-    .filter((rule) => (rule.test ? rule.test(line) : rule.pattern.test(line)))
+    .filter((rule) => windows.some((w) => (rule.test ? rule.test(w) : rule.pattern.test(w))))
     .map((rule) => rule.name)
 }
 
@@ -74,8 +81,11 @@ export function scanDiff(diff, rules) {
   for (const raw of diff.split('\n')) {
     if (oldLeft > 0 || newLeft > 0) {
       if (raw.startsWith('+')) {
-        if (file && !SKIPPED_FILES.has(file)) {
-          for (const rule of scanLine(raw.slice(1), rules)) findings.push({ file, line: lineNumber, rule })
+        if (file) {
+          const lockfile = LOCKFILES.has(file)
+          for (const rule of scanLine(raw.slice(1), rules)) {
+            if (!(lockfile && LOCKFILE_SKIPPED_RULES.has(rule))) findings.push({ file, line: lineNumber, rule })
+          }
         }
         lineNumber++
         newLeft--
@@ -89,7 +99,7 @@ export function scanDiff(diff, rules) {
       continue
     }
     if (raw.startsWith('+++ ')) {
-      file = raw === '+++ /dev/null' ? null : raw.slice(6)
+      file = raw === '+++ /dev/null' ? null : raw.slice(6).replace(/\t.*$/, '')
       continue
     }
     const hunk = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(raw)
@@ -102,16 +112,26 @@ export function scanDiff(diff, rules) {
   return findings
 }
 
+// Never lets git's output reach an error message: it may contain the secret.
+export function readDiff(base, { maxBuffer = 256 * 1024 * 1024 } = {}) {
+  try {
+    return execFileSync(
+      'git',
+      ['-c', 'core.quotePath=false', 'diff', '--text', '--unified=0', '--no-color', '--no-ext-diff', `${base}...HEAD`],
+      { encoding: 'utf8', maxBuffer, stdio: ['ignore', 'pipe', 'ignore'] },
+    )
+  } catch (error) {
+    throw new Error(`git diff failed (${error?.code ?? `status ${error?.status ?? 'unknown'}`}); the diff was not scanned`)
+  }
+}
+
 function main() {
   const base = process.argv[2]
   if (!base) {
     console.error('Usage: node .github/scripts/scan-secrets.js <base-ref>')
     process.exit(2)
   }
-  const diff = execFileSync('git', ['diff', '--unified=0', '--no-color', '--no-ext-diff', `${base}...HEAD`], {
-    encoding: 'utf8',
-    maxBuffer: 256 * 1024 * 1024,
-  })
+  const diff = readDiff(base)
   const findings = scanDiff(diff, [...RULES, ...loadExtraRules()])
   // Report location and rule only, never the matched text, so logs do not republish it.
   for (const { file, line, rule } of findings) {
@@ -124,4 +144,12 @@ function main() {
   console.log('Secret scan passed.')
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main()
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    main()
+  } catch (error) {
+    // Only the message: error objects can carry the diff.
+    console.error(error instanceof Error ? error.message : 'Secret scan failed unexpectedly')
+    process.exit(2)
+  }
+}

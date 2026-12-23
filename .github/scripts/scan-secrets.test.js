@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { RULES, loadExtraRules, scanDiff } from './scan-secrets.js'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { RULES, loadExtraRules, readDiff, scanDiff } from './scan-secrets.js'
 
 // Fixtures are assembled at runtime so this file never contains a detectable secret.
 const fakeToken = 'ghp_' + 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8'
@@ -72,4 +76,52 @@ test('does not flag common non-secrets', () => {
 
 test('invalid owner pattern error does not echo the pattern', () => {
   assert.throws(() => loadExtraRules({ EXTRA_SECRET_PATTERNS: 'acme(' }), (e) => !e.message.includes('acme'))
+})
+
+// Builds a throwaway repository whose topic branch adds one file, and runs fn inside it.
+function inRepoAdding(name, content, fn) {
+  const dir = mkdtempSync(join(tmpdir(), 'scan-secrets-'))
+  const git = (...args) =>
+    execFileSync('git', ['-C', dir, '-c', 'commit.gpgsign=false', '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], {
+      stdio: 'ignore',
+    })
+  git('init', '-q', '-b', 'main')
+  git('commit', '-q', '--allow-empty', '-m', 'base')
+  git('checkout', '-q', '-b', 'topic')
+  writeFileSync(join(dir, name), content)
+  git('add', '.')
+  git('commit', '-q', '-m', 'change')
+  const cwd = process.cwd()
+  process.chdir(dir)
+  try {
+    return fn()
+  } finally {
+    process.chdir(cwd)
+  }
+}
+
+test('an oversized diff fails with a fixed message that does not echo the diff', () => {
+  inRepoAdding('big.txt', `${fakeToken}\n` + 'x\n'.repeat(500), () => {
+    assert.throws(() => readDiff('main', { maxBuffer: 100 }), (e) => e.message.includes('ENOBUFS') && !e.message.includes(fakeToken))
+  })
+})
+
+test('files git would treat as binary are scanned as text', () => {
+  const content = Buffer.concat([Buffer.from([0, 1, 2, 10]), Buffer.from(`${fakeToken}\n`)])
+  inRepoAdding('blob.bin', content, () => {
+    assert.equal(scanDiff(readDiff('main'), RULES)[0]?.rule, 'GitHub token')
+  })
+})
+
+test('very long lines are still scanned and token rules apply to lockfiles', () => {
+  const long = 'a'.repeat(50000) + fakeToken + 'b'.repeat(50000)
+  assert.equal(scanDiff(diffAdding(long), RULES)[0]?.rule, 'GitHub token')
+  const lock = ['+++ b/package-lock.json', '@@ -0,0 +1,2 @@', `+"resolved": "https://x/${fakeToken}"`, '+"v": "1.2.3.4"'].join('\n')
+  assert.deepEqual(scanDiff(lock, RULES).map((f) => f.rule), ['GitHub token'])
+})
+
+test('env-style rule skips numbers and calls but handles list items and comments', () => {
+  assert.deepEqual(scanDiff(diffAdding('MAX_TOKEN_COUNT=100000000000', 'TOKEN = getTokenFromEnv()'), RULES), [])
+  const secret = 'Zx9' + 'Qw8Er7Ty6Ui5'
+  assert.equal(scanDiff(diffAdding(`- API_TOKEN=${secret} # prod`), RULES).length, 1)
 })
