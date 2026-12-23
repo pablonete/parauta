@@ -5,6 +5,7 @@ import base from './playwright.config'
 export default defineConfig({
   ...base,
   testDir: './review',
+  globalSetup: './review/clean.ts',
   retries: 0,
   reporter: 'list',
   outputDir: 'review-screenshots/.results',

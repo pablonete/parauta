@@ -14,7 +14,7 @@
     "test:e2e": "playwright test",
     "test:visual": "playwright test e2e/visual.spec.ts",
     "test:visual:update": "playwright test e2e/visual.spec.ts --update-snapshots",
-    "review:screenshots": "playwright test -c playwright.review.config.ts",
+    "review:screenshots": "npm run build && playwright test -c playwright.review.config.ts",
     "verify": "npm run lint && npm run test && npm run test:scripts && npm run build && npm run test:e2e"
   },
   "dependencies": {
