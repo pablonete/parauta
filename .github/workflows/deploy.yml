@@ -69,6 +69,25 @@ jobs:
             if [ "$relation" = "behind" ] || [ "$relation" = "identical" ]; then
               echo "Target is not newer than the deployed commit; skipping."
               deploy=false
+            elif [ "$relation" = "ahead" ]; then
+              # Skip only if every commit since the deployed one touches nothing but README.md
+              # (e.g. the factory-status bot PR): deploying those would record a deployment that
+              # makes the README stale again. Checked per commit, not on the net diff, so a
+              # revert of an undeployed change still deploys. Deploy if the list is empty or truncated.
+              range=$(gh api "repos/$GITHUB_REPOSITORY/compare/$last...$TARGET_SHA" --jq '[.total_commits, (.commits | length)], [.commits[].sha] | @tsv')
+              total=$(echo "$range" | sed -n 1p | cut -f1)
+              listed=$(echo "$range" | sed -n 1p | cut -f2)
+              if [ "$total" -gt 0 ] && [ "$total" = "$listed" ]; then
+                readme_only=true
+                for sha in $(echo "$range" | sed -n 2p); do
+                  other=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha" --jq 'if (.files | length) == 0 then 1 else [.files[].filename | select(. != "README.md")] | length end')
+                  if [ "$other" != "0" ]; then readme_only=false; break; fi
+                done
+                if [ "$readme_only" = "true" ]; then
+                  echo "Only README.md changed in every commit since the deployed one; skipping."
+                  deploy=false
+                fi
+              fi
             fi
           fi
           echo "deploy=$deploy" >> "$GITHUB_OUTPUT"

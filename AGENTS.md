@@ -86,6 +86,7 @@ Workflows that create or update pull requests with `GITHUB_TOKEN` must explicitl
 
 - `main` is always deployable. There are no nightly or beta channels: anything validated goes to production.
 - Merges deploy one at a time, in merge order. Each deploy ships the exact commit that passed CI, runs a health check, and rolls back if the check fails.
+- Exception: when every commit since the last deployed one only touches `README.md` (for example the factory-status bot PR), the deploy is skipped. Otherwise the new deployment record would make the README's "Recently deployed" stale and loop (#133).
 - **Public sample deployment:** a free hosted instance running in demo mode with synthetic data. It never holds a real GitHub token.
 - **Self-hosted deployment:** documented here in generic terms only (pull new versions on a schedule, health check, roll back). The owner's real setup lives in the private repository.
 
