@@ -35,8 +35,14 @@ const markerPrefix = (requestId) => `<!-- parauta-request:${requestId}:`
 // The marker also names the user, so another user's comment with the same
 // request id is never mistaken for this user's.
 const userTag = (userId) => createHash('sha256').update(String(userId)).digest('hex').slice(0, 16)
+// Comments posted before markers named a user came from the single-user
+// server, so only the default user accepts them (keeps retries across the
+// upgrade from duplicating a comment).
+const LOCAL_USER = 'local'
 const markerPattern = (requestId, userId) =>
-  new RegExp(`${markerPrefix(requestId)}[0-9a-f]{16}:${userTag(userId)} -->`)
+  new RegExp(
+    `${markerPrefix(requestId)}[0-9a-f]{16}(?::${userTag(userId)}${userId === LOCAL_USER ? ')?' : ')'} -->`,
+  )
 
 // The marker holds the request id and a fingerprint of the draft, so a reused
 // id with different content is detected instead of returning the old comment.
@@ -50,6 +56,8 @@ function fingerprint(body, attachments) {
 
 const markerFor = (requestId, userId, body, attachments) =>
   `${markerPrefix(requestId)}${fingerprint(body, attachments)}:${userTag(userId)} -->`
+const legacyMarkerFor = (requestId, body, attachments) =>
+  `${markerPrefix(requestId)}${fingerprint(body, attachments)} -->`
 
 const imagePattern = /!\[[^\]]*\]\([^)\s]+[^)]*\)|<img\b/g
 const countImages = (text) => text.match(imagePattern)?.length ?? 0
@@ -128,7 +136,11 @@ export function createAttachmentPoster({ github, tokenProvider, runGh = defaultR
     const marker = markerFor(requestId, userId, body, attachments)
     const existing = await findExisting(owner, repo, number, requestId, userId)
     if (existing) {
-      if (!existing.body.includes(marker)) {
+      const accepted =
+        existing.body.includes(marker) ||
+        (userId === LOCAL_USER &&
+          existing.body.includes(legacyMarkerFor(requestId, body, attachments)))
+      if (!accepted) {
         throw new AttachmentError(
           409,
           'This requestId was already used for a different draft. Use a new requestId.',
@@ -203,7 +215,7 @@ export function createAttachmentPoster({ github, tokenProvider, runGh = defaultR
 
   // `userId` and `getToken` identify the caller; the single-user server uses
   // one fixed id and the shared token provider.
-  return function postComment({ userId = 'local', getToken = tokenProvider, ...input }) {
+  return function postComment({ userId = LOCAL_USER, getToken = tokenProvider, ...input }) {
     if (input.body.length > MAX_BODY_CHARS) {
       throw new AttachmentError(400, 'body is too long')
     }

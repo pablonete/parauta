@@ -6,6 +6,7 @@ import { decrypt, encrypt, parseTokenKey } from './crypto.js'
 export function createUserStore(db, userId, { tokenKey, now = Date.now } = {}) {
   if (!Number.isInteger(userId)) throw new TypeError('userId must be an integer')
   const key = tokenKey ? parseTokenKey(tokenKey) : null
+  const aad = `github-tokens:${userId}`
   const requireKey = () => {
     if (!key) throw new Error('A token key is required to store GitHub tokens')
     return key
@@ -75,8 +76,8 @@ export function createUserStore(db, userId, { tokenKey, now = Date.now } = {}) {
       if (!row) return null
       const secret = requireKey()
       return {
-        accessToken: decrypt(secret, row.access_token_enc),
-        refreshToken: row.refresh_token_enc ? decrypt(secret, row.refresh_token_enc) : null,
+        accessToken: decrypt(secret, row.access_token_enc, aad),
+        refreshToken: row.refresh_token_enc ? decrypt(secret, row.refresh_token_enc, aad) : null,
         expiresAt: row.expires_at,
         refreshExpiresAt: row.refresh_expires_at,
       }
@@ -85,8 +86,8 @@ export function createUserStore(db, userId, { tokenKey, now = Date.now } = {}) {
       const secret = requireKey()
       statements.setTokens.run(
         userId,
-        encrypt(secret, accessToken),
-        refreshToken ? encrypt(secret, refreshToken) : null,
+        encrypt(secret, accessToken, aad),
+        refreshToken ? encrypt(secret, refreshToken, aad) : null,
         expiresAt,
         refreshExpiresAt,
       )

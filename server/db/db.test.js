@@ -1,7 +1,8 @@
 // @vitest-environment node
 
 import assert from 'node:assert/strict'
-import { readdirSync, readFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -49,6 +50,34 @@ test('migrations are idempotent and track the schema version', () => {
   const { db } = setup()
   assert.equal(db.prepare('PRAGMA user_version').get().user_version, 1)
   assert.equal(db.prepare('PRAGMA foreign_keys').get().foreign_keys, 1)
+})
+
+test('opens a database one version ahead (rollback) but refuses anything further ahead', () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'parauta-db-'))
+  try {
+    const file = path.join(directory, 'test.db')
+    const db = openDatabase(file)
+    db.exec('PRAGMA user_version = 2')
+    db.close()
+    const reopened = openDatabase(file)
+    assert.equal(reopened.prepare('PRAGMA user_version').get().user_version, 2)
+    reopened.exec('PRAGMA user_version = 3')
+    reopened.close()
+    assert.throws(() => openDatabase(file), /newer version/)
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('a token row copied to another user cannot be decrypted', () => {
+  const { a, b, db, userA, userB } = setup()
+  a.setTokens({ accessToken: 'x' })
+  db.prepare(
+    `INSERT INTO github_tokens
+     SELECT ?, access_token_enc, refresh_token_enc, expires_at, refresh_expires_at
+     FROM github_tokens WHERE user_id = ?`,
+  ).run(userB.id, userA.id)
+  assert.throws(() => b.getTokens())
 })
 
 test('settings and drafts with the same keys never cross users', () => {

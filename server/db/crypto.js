@@ -14,17 +14,21 @@ export function parseTokenKey(value) {
   return key
 }
 
-// AES-256-GCM. The stored form is base64(iv | tag | ciphertext).
-export function encrypt(key, plaintext) {
+// AES-256-GCM. The stored form is base64(iv | tag | ciphertext). The
+// additional data binds the ciphertext to its owner, so a row copied to
+// another user fails to decrypt.
+export function encrypt(key, plaintext, aad) {
   const iv = randomBytes(IV_BYTES)
   const cipher = createCipheriv('aes-256-gcm', key, iv)
+  cipher.setAAD(Buffer.from(aad))
   const data = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()])
   return Buffer.concat([iv, cipher.getAuthTag(), data]).toString('base64')
 }
 
-export function decrypt(key, stored) {
+export function decrypt(key, stored, aad) {
   const raw = Buffer.from(stored, 'base64')
   const decipher = createDecipheriv('aes-256-gcm', key, raw.subarray(0, IV_BYTES))
+  decipher.setAAD(Buffer.from(aad))
   decipher.setAuthTag(raw.subarray(IV_BYTES, IV_BYTES + 16))
   return Buffer.concat([decipher.update(raw.subarray(IV_BYTES + 16)), decipher.final()]).toString(
     'utf8',

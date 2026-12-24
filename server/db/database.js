@@ -59,7 +59,10 @@ export function openDatabase(path = ':memory:') {
 
 function migrate(db) {
   const current = db.prepare('PRAGMA user_version').get().user_version
-  if (current > migrations.length) {
+  // Rollback support: the release before this one can still open a database
+  // that the next release migrated one step. It is left untouched; anything
+  // further ahead is refused.
+  if (current > migrations.length + 1) {
     throw new Error('The database was created by a newer version of Parauta')
   }
   for (let version = current; version < migrations.length; version += 1) {

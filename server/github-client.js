@@ -71,6 +71,9 @@ export function createGitHubClient({
     const token = await tokenProvider()
     const tokenHash = createHash('sha256').update(token).digest('hex')
     const cacheKey = method === 'GET' && !fresh ? `${tokenHash} ${path}` : null
+    for (const [hash, until] of blockedUntilByToken) {
+      if (until <= now()) blockedUntilByToken.delete(hash)
+    }
     const blockedUntil = blockedUntilByToken.get(tokenHash) ?? 0
     const cached = cacheKey ? cache.get(cacheKey) : undefined
     if (now() < blockedUntil) {

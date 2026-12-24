@@ -1125,3 +1125,16 @@ test('a later post by another user with the same requestId is not answered with 
     ['token-a', 'token-b'],
   )
 })
+
+test('the single-user poster accepts comments carrying the pre-upgrade marker', async () => {
+  const { store, as } = postersForTwoUsers()
+  const first = await as('local')
+  const legacy = store.comments.find((entry) => entry.id === first.comment.id)
+  legacy.body = legacy.body.replace(/:[0-9a-f]{16} -->/, ' -->')
+  assert.match(legacy.body, /request-0001:[0-9a-f]{16} -->/)
+  const retry = await as('local')
+  assert.equal(retry.duplicate, true)
+  assert.equal(store.ghCalls.length, 1)
+  const other = await as('b')
+  assert.equal(other.duplicate, false, 'other users never match the old format')
+})
