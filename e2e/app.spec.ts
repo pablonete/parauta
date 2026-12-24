@@ -216,6 +216,21 @@ test('the reply input is fully visible at its minimum height', async ({ page }) 
   expect(button!.y).toBeGreaterThanOrEqual(handleBox!.y + handleBox!.height)
 })
 
+test('the feedback counter does not overlap the typed reply', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+  await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
+  await page.getByRole('textbox', { name: 'Reply' }).fill('A very long reply without breaks. '.repeat(30))
+  const counter = await page.locator('.reply-counter').boundingBox()
+  const button = await page.getByRole('button', { name: 'Preview reply' }).boundingBox()
+  const textarea = page.locator('.reply-input')
+  const box = (await textarea.boundingBox())!
+  const padding = await textarea.evaluate((el) => parseFloat(getComputedStyle(el).paddingRight))
+  const textRight = box.x + box.width - padding
+  expect(counter!.x).toBeGreaterThanOrEqual(textRight)
+  expect(counter!.x + counter!.width).toBeLessThanOrEqual(button!.x)
+})
+
 test('previews and posts a reply as a comment', async ({ page }) => {
   let postedBody: unknown
   await page.route('**/api/repos/demo/garden-journal/issues/*/comments', async (route) => {

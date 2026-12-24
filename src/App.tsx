@@ -469,8 +469,10 @@ function ReplyInput({
         onChange={(event) => setText(event.target.value)}
       />
       {text.trim() && (
-        <p className="reply-counter" aria-label="Feedback in this reply: 1 text comment">
+        // Hard-coded until drawings and in-place comments can be added to a reply.
+        <p className="reply-counter">
           <span aria-hidden="true">1 💬</span>
+          <span className="visually-hidden">Feedback in this reply: 1 text comment</span>
         </p>
       )}
       <Button
