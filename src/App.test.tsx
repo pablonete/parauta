@@ -1,8 +1,11 @@
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ThemeProvider } from '@primer/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
+
+const exportedImages = vi.hoisted(() => ({ current: ['aW1hZ2Ux'] }))
+vi.mock('./drawing-export', () => ({ exportDrawingPng: vi.fn(async () => exportedImages.current) }))
 
 function renderApp() {
   render(
@@ -313,6 +316,74 @@ describe('App', () => {
     await waitFor(() =>
       expect(posted).toEqual(['General reply.\n\n> Selected page text.\n\nClarify this sentence.']),
     )
+  })
+
+  it('attaches the drawing and reuses the request id only for an unchanged payload', async () => {
+    const jsonHeaders = new Headers({ 'content-type': 'application/json' })
+    const posts: { url: string; body: { body: string; requestId?: string; attachments?: { data: string }[] } }[] = []
+    let failNext = true
+    vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
+      if (options?.method === 'POST') {
+        posts.push({ url, body: JSON.parse(String(options.body)) })
+        if (failNext) {
+          failNext = false
+          return { ok: false, status: 502, headers: jsonHeaders, json: async () => ({ error: 'Retry.' }) }
+        }
+        return { ok: true, status: 201, headers: jsonHeaders, json: async () => ({}) }
+      }
+      const data: Record<string, unknown> = {
+        '/api/notebooks': [{ id: 'demo/a', name: 'Alpha', description: null, issueCount: 1 }],
+        '/api/notebooks/demo/a/issues': [
+          { number: 2, title: 'Newer', state: 'open', body: 'Page text.', labels: [], assignee: null, updatedAt: '2026-02-01T00:00:00Z' },
+        ],
+        '/api/notebooks/demo/a/issues/2/comments': [],
+      }
+      return { ok: true, status: 200, headers: jsonHeaders, json: async () => data[url] ?? { assignee: null } }
+    }))
+    renderApp()
+    await userEvent.click(await screen.findByRole('button', { name: 'Alpha' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Newer' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Draw with pen' }))
+    const layer = screen.getByLabelText('Drawing layer')
+    vi.spyOn(layer, 'getBoundingClientRect').mockReturnValue({
+      left: 0, top: 0, width: 100, height: 100, right: 100, bottom: 100, x: 0, y: 0, toJSON: () => ({}),
+    } as DOMRect)
+    fireEvent.pointerDown(layer, { pointerId: 1, pointerType: 'pen', clientX: 10, clientY: 10 })
+    fireEvent.pointerUp(layer, { pointerId: 1, pointerType: 'pen' })
+
+    const post = async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'Preview reply' }))
+      const preview = screen.getByRole('dialog', { name: 'Preview reply' })
+      await userEvent.click(within(preview).getByRole('button', { name: 'Post reply' }))
+      return preview
+    }
+    const preview = await post()
+    await within(preview).findByRole('alert')
+    await userEvent.click(within(preview).getByRole('button', { name: 'Cancel' }))
+    await post()
+    await waitFor(() => expect(posts).toHaveLength(2))
+    expect(posts[0].url).toBe('/api/repos/demo/a/issues/2/comments/images')
+    expect(posts[1].body.requestId).toBe(posts[0].body.requestId)
+    expect(posts[0].body.attachments?.[0].data).toBe('aW1hZ2Ux')
+
+    // A successful post clears the drawing; a failed one is retried with a changed draft
+    await userEvent.click(screen.getByRole('button', { name: 'Draw with pen' }))
+    const nextLayer = screen.getByLabelText('Drawing layer')
+    vi.spyOn(nextLayer, 'getBoundingClientRect').mockReturnValue({
+      left: 0, top: 0, width: 100, height: 100, right: 100, bottom: 100, x: 0, y: 0, toJSON: () => ({}),
+    } as DOMRect)
+    fireEvent.pointerDown(nextLayer, { pointerId: 2, pointerType: 'pen', clientX: 20, clientY: 20 })
+    fireEvent.pointerUp(nextLayer, { pointerId: 2, pointerType: 'pen' })
+    failNext = true
+    exportedImages.current = ['aW1hZ2Uy']
+    const second = await post()
+    await within(second).findByRole('alert')
+    await userEvent.click(within(second).getByRole('button', { name: 'Cancel' }))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Reply' }), 'More.')
+    await post()
+    await waitFor(() => expect(posts).toHaveLength(4))
+    expect(posts[2].body.requestId).not.toBe(posts[1].body.requestId)
+    expect(posts[3].body.requestId).not.toBe(posts[2].body.requestId)
   })
 
   it('leaves the author line out of text selected in a history comment', async () => {

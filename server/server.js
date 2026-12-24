@@ -196,17 +196,55 @@ async function handleGitHubApi(request, response, github, url, postWithAttachmen
         assignee: await github.findReplyBackAssignee(owner, repo, number),
       })
     } else if (number && replyBack && method === 'POST') {
-      const { body } = await readJsonBody(request)
-      if (typeof body !== 'string' || !body.trim()) {
-        sendJson(response, 400, { error: 'body is required' })
+      const { body, attachments, requestId } = await readJsonBody(
+        request,
+        MAX_ATTACHMENTS_REQUEST_BYTES,
+      )
+      const withImages = attachments !== undefined
+      if (withImages ? body !== undefined && typeof body !== 'string' : typeof body !== 'string' || !body.trim()) {
+        sendJson(response, 400, { error: withImages ? 'body must be a string' : 'body is required' })
         return true
       }
-      const assignee = await github.findReplyBackAssignee(owner, repo, number)
-      if (!assignee) {
+      if (withImages && !isValidRequestId(requestId)) {
+        sendJson(response, 400, { error: 'requestId is required' })
+        return true
+      }
+      if (!withImages && body.length > 1_000_000) {
+        sendJson(response, 413, { error: 'Request body too large' })
+        return true
+      }
+      const parsedAttachments = withImages ? parseAttachments(attachments) : null
+      const target = { owner, repo, number }
+      // A replay of a posted request must not touch the assignee: after the
+      // first attempt assigned it, the "previous assignee" is someone else.
+      const replay = parsedAttachments ? await postWithAttachments.find({ ...target, requestId }) : null
+      let assignee = replay ? null : await github.findReplyBackAssignee(owner, repo, number)
+      if (!replay && !assignee) {
         sendJson(response, 409, { error: 'There is no previous assignee to reply back to.' })
         return true
       }
-      const comment = await github.createComment(owner, repo, number, body)
+      let comment
+      if (parsedAttachments) {
+        const result = await postWithAttachments({
+          ...target,
+          body: (body ?? '').trim(),
+          attachments: parsedAttachments,
+          requestId,
+        })
+        comment = result.comment
+        if (replay) {
+          // The comment may exist without the assignment (the first attempt
+          // failed after posting), but if the issue is no longer assigned to
+          // this user the first attempt already handed it back: leave it alone.
+          assignee = await github.findReplyBackAssignee(owner, repo, number, { onlyIfAssignedToViewer: true })
+          if (!assignee) {
+            sendJson(response, 200, { comment, duplicate: true })
+            return true
+          }
+        }
+      } else {
+        comment = await github.createComment(owner, repo, number, body)
+      }
       let assigned = true
       try {
         await github.assignIssue(owner, repo, number, assignee)

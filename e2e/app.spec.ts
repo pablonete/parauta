@@ -214,6 +214,68 @@ test('comments on selected page text and adds the comment to the reply', async (
   })
 })
 
+test('attaches the drawing to the reply as PNGs laid out at the size each stroke was drawn at', async ({ page }) => {
+  let posted: { body: string; requestId: string; attachments: { contentType: string; data: string }[] } | undefined
+  await page.route('**/api/repos/demo/garden-journal/issues/*/comments/images', async (route) => {
+    posted = route.request().postDataJSON()
+    await route.fulfill({ status: 201, json: { id: 8 } })
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+  await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
+  await page.getByRole('button', { name: 'Draw with finger' }).click()
+  const layer = page.getByLabel('Drawing layer')
+  const strokeAndMeasure = async (id: number) => {
+    await layer.scrollIntoViewIfNeeded()
+    return layer.evaluate((element, pointerId) => {
+      const rect = element.getBoundingClientRect()
+      for (const [type, x, y] of [['pointerdown', 10, 10], ['pointermove', 60, 40], ['pointerup', 60, 40]] as const) {
+        element.dispatchEvent(new PointerEvent(type, {
+          bubbles: true, pointerId, pointerType: 'touch', clientX: rect.left + x, clientY: rect.top + y,
+        }))
+      }
+      return { width: Math.round(rect.width), height: Math.round(rect.height) }
+    }, id)
+  }
+  const first = await strokeAndMeasure(21)
+  const viewport = page.viewportSize()!
+  await page.setViewportSize({ width: Math.max(320, Math.round(viewport.width * 0.7)), height: viewport.height })
+  const second = await strokeAndMeasure(22)
+  expect(second.width).not.toBe(first.width)
+  await expect(page.getByText('Feedback in this reply: 1 drawing')).toBeVisible()
+  await page.getByRole('button', { name: 'Preview reply' }).click()
+  const preview = page.getByRole('dialog', { name: 'Preview reply' })
+  await expect(preview.getByRole('heading', { name: 'Drawing' })).toBeVisible()
+  await preview.getByRole('button', { name: 'Post reply' }).click()
+  await expect.poll(() => posted?.attachments.length).toBe(2)
+  const images = await page.evaluate(async (attachments) => Promise.all(attachments.map(async ({ data }) => {
+    const image = new Image()
+    await new Promise((resolve) => { image.onload = resolve; image.src = `data:image/png;base64,${data}` })
+    const canvas = document.createElement('canvas')
+    canvas.width = image.width
+    canvas.height = image.height
+    const context = canvas.getContext('2d')!
+    context.drawImage(image, 0, 0)
+    const { data: pixels } = context.getImageData(0, 0, canvas.width, canvas.height)
+    let red = 0
+    let dark = 0
+    for (let index = 0; index < pixels.length; index += 4) {
+      if (pixels[index] > 180 && pixels[index + 1] < 80 && pixels[index + 2] < 80) red++
+      else if (pixels[index] < 100 && pixels[index + 1] < 100 && pixels[index + 2] < 100) dark++
+    }
+    return { width: image.width, height: image.height, red, dark }
+  })), posted!.attachments)
+  expect(posted!.attachments.every((attachment) => attachment.contentType === 'image/png')).toBe(true)
+  const sizes = [first, second]
+  images.forEach((image, index) => {
+    // Each image keeps its layout's aspect ratio, with the text and one stroke in it
+    expect(image.width / image.height).toBeCloseTo(sizes[index].width / sizes[index].height, 1)
+    expect(image.red).toBeGreaterThan(0)
+    expect(image.dark).toBeGreaterThan(0)
+  })
+  await expect(page.getByLabel('Drawing layer').locator('polyline')).toHaveCount(0)
+})
+
 test('shows the comment button when a drag ends over the reply dock', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: 'Garden journal', exact: true }).click()

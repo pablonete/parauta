@@ -285,6 +285,11 @@ function PageMeta({ page }: { page: Page }) {
   )
 }
 
+// randomUUID is missing on plain HTTP origins.
+function newRequestId() {
+  return globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
+}
+
 const REPLY_MIN_HEIGHT = 64
 const REPLY_DEFAULT_HEIGHT = 96
 
@@ -300,12 +305,14 @@ function ReplyInput({
   notebookId,
   pageNumber,
   textComments,
+  drawing,
   onPosted,
   onClearTextComments,
 }: {
   notebookId: string
   pageNumber: number
   textComments: TextCommentDraft[]
+  drawing: { exportPng: () => Promise<string[]> } | null
   onPosted: () => void
   onClearTextComments: () => void
 }) {
@@ -317,6 +324,9 @@ function ReplyInput({
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [replyBackTo, setReplyBackTo] = useState<string | null>(null)
+  // The same payload keeps its request id, so retrying a failed post never
+  // duplicates the comment; a changed payload gets a new one.
+  const lastRequest = useRef<{ fingerprint: string; id: string } | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const menuOpenRef = useRef(false)
   useEffect(() => {
@@ -427,7 +437,7 @@ function ReplyInput({
     }
   }, [previewOpen, posting])
   const postReply = async (replyBack: boolean) => {
-    if ((!text.trim() && textComments.length === 0) || posting || (replyBack && !replyBackTo)) return
+    if ((!text.trim() && textComments.length === 0 && !drawing) || posting || (replyBack && !replyBackTo)) return
     setPosting(true)
     setError(null)
     setMenuOpen(false)
@@ -435,15 +445,34 @@ function ReplyInput({
       const token = readStoredToken()
       const commentBlocks = textComments.map(({ selectedText, body }) => `${quoteText(selectedText)}\n\n${body}`)
       const replyBody = [text.trim(), ...commentBlocks].filter(Boolean).join('\n\n')
+      let payload: { body: string; requestId?: string; attachments?: { contentType: string; data: string; alt: string }[] } = {
+        body: replyBody,
+      }
+      if (drawing) {
+        const images = await drawing.exportPng()
+        const fingerprint = JSON.stringify([replyBody, images])
+        if (lastRequest.current?.fingerprint !== fingerprint) {
+          lastRequest.current = { fingerprint, id: newRequestId() }
+        }
+        payload = {
+          body: replyBody,
+          requestId: lastRequest.current.id,
+          attachments: images.map((data, index) => ({
+            contentType: 'image/png',
+            data,
+            alt: images.length > 1 ? `Drawing ${index + 1}` : 'Drawing',
+          })),
+        }
+      }
       const response = await fetch(
-        `/api/repos/${notebookId}/issues/${pageNumber}/${replyBack ? 'reply-back' : 'comments'}`,
+        `/api/repos/${notebookId}/issues/${pageNumber}/${replyBack ? 'reply-back' : drawing ? 'comments/images' : 'comments'}`,
         {
           method: 'POST',
           headers: {
             'content-type': 'application/json',
             ...(token ? { authorization: `Bearer ${token}` } : {}),
           },
-          body: JSON.stringify({ body: replyBody }),
+          body: JSON.stringify(payload),
         },
       )
       if (!response.ok) throw new Error(await errorMessage(response))
@@ -453,6 +482,7 @@ function ReplyInput({
           ? `Your reply was posted, but the issue could not be assigned back to ${result.assignee ?? replyBackTo}. Assign it manually; do not post the reply again.`
           : null,
       )
+      lastRequest.current = null
       setText('')
       onClearTextComments()
       setPreviewOpen(false)
@@ -466,7 +496,7 @@ function ReplyInput({
     }
   }
   const defaultReplyBack = replyBackTo !== null
-  const feedbackCount = textComments.length + (text.trim() ? 1 : 0)
+  const feedbackCount = textComments.length + (text.trim() ? 1 : 0) + (drawing ? 1 : 0)
   return (
     <div className="reply-dock">
       <div
@@ -493,7 +523,11 @@ function ReplyInput({
         <p className="reply-counter">
           <span aria-hidden="true">{feedbackCount} 💬</span>
           <span className="visually-hidden">
-            Feedback in this reply: {feedbackCount} {feedbackCount === 1 ? 'text comment' : 'text comments'}
+            Feedback in this reply: {[
+              feedbackCount - (drawing ? 1 : 0) > 0 &&
+                `${feedbackCount - (drawing ? 1 : 0)} ${feedbackCount - (drawing ? 1 : 0) === 1 ? 'text comment' : 'text comments'}`,
+              drawing && '1 drawing',
+            ].filter(Boolean).join(' and ')}
           </span>
         </p>
       )}
@@ -536,6 +570,12 @@ function ReplyInput({
                 <p>{comment.body}</p>
               </section>
             ))}
+            {drawing && (
+              <section className="reply-text-comment">
+                <h3>Drawing</h3>
+                <p>The drawing is attached as an image over the page text.</p>
+              </section>
+            )}
             </div>
             {error && <p role="alert">{error}</p>}
             <div className="reply-preview-actions">
@@ -621,6 +661,12 @@ function PageView({
   const [textComments, setTextComments] = useState<TextCommentDraft[]>([])
   const [selection, setSelection] = useState<{ text: string; left: number; top: number } | null>(null)
   const [drawingPage, setDrawingPage] = useState<string | number | null>(null)
+  const [drawingExport, setDrawingExport] = useState<{ exportPng: () => Promise<string[]> } | null>(null)
+  const [drawingVersion, setDrawingVersion] = useState(0)
+  const handleExportChange = useCallback(
+    (exportPng: (() => Promise<string[]>) | null) => setDrawingExport(exportPng ? { exportPng } : null),
+    [],
+  )
   const drawing = drawingPage === (selectedCommentId ?? 'description')
   const [commentDraft, setCommentDraft] = useState('')
   const [commentPopupOpen, setCommentPopupOpen] = useState(false)
@@ -928,7 +974,7 @@ function PageView({
           </>
         )}
       </header>
-      <PageDrawing key={selectedCommentId ?? 'description'} onModeChange={(mode) => setDrawingPage(mode === 'read' ? null : (selectedCommentId ?? 'description'))}>
+      <PageDrawing key={`${selectedCommentId ?? 'description'}:${drawingVersion}`} onExportChange={handleExportChange} onModeChange={(mode) => setDrawingPage(mode === 'read' ? null : (selectedCommentId ?? 'description'))}>
         <div ref={pageBodyRef} className="page-body">
           {selectedComment ? (
             <>
@@ -978,7 +1024,12 @@ function PageView({
         notebookId={notebook.id}
         pageNumber={page.number}
         textComments={textComments}
-        onPosted={reloadComments}
+        drawing={drawingExport}
+        onPosted={() => {
+          reloadComments()
+          setDrawingPage(null)
+          setDrawingVersion((value) => value + 1)
+        }}
         onClearTextComments={() => setTextComments([])}
       />
     </article>

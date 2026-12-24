@@ -215,7 +215,7 @@ export function createAttachmentPoster({ github, tokenProvider, runGh = defaultR
 
   // `userId` and `getToken` identify the caller; the single-user server uses
   // one fixed id and the shared token provider.
-  return function postComment({ userId = LOCAL_USER, getToken = tokenProvider, ...input }) {
+  function postComment({ userId = LOCAL_USER, getToken = tokenProvider, ...input }) {
     if (input.body.length > MAX_BODY_CHARS) {
       throw new AttachmentError(400, 'body is too long')
     }
@@ -226,4 +226,9 @@ export function createAttachmentPoster({ github, tokenProvider, runGh = defaultR
     inFlight.set(key, promise)
     return promise
   }
+
+  // Whether this user already posted a comment with the request id.
+  postComment.find = ({ userId = LOCAL_USER, owner, repo, number, requestId }) =>
+    findExisting(owner, repo, number, requestId, userId)
+  return postComment
 }

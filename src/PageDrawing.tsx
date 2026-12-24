@@ -1,12 +1,20 @@
-import { useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { Button } from '@primer/react'
+import { exportDrawingPng, type Stroke } from './drawing-export'
 
-type Point = { x: number; y: number }
-type Stroke = Point[]
+type Point = Stroke['points'][number]
 
 type Mode = 'read' | 'pen' | 'finger'
 
-export default function PageDrawing({ children, onModeChange }: { children: ReactNode; onModeChange?: (mode: Mode) => void }) {
+export default function PageDrawing({
+  children,
+  onModeChange,
+  onExportChange,
+}: {
+  children: ReactNode
+  onModeChange?: (mode: Mode) => void
+  onExportChange?: (exportPng: (() => Promise<string[]>) | null) => void
+}) {
   const [mode, setModeState] = useState<Mode>('read')
   const setMode = (next: Mode) => {
     setModeState(next)
@@ -14,6 +22,20 @@ export default function PageDrawing({ children, onModeChange }: { children: Reac
   }
   const [strokes, setStrokes] = useState<Stroke[]>([])
   const activeStroke = useRef<number | null>(null)
+  const pageRef = useRef<HTMLDivElement>(null)
+  const strokesRef = useRef<Stroke[]>([])
+  useEffect(() => {
+    strokesRef.current = strokes
+  }, [strokes])
+  const exportPng = useCallback(
+    () => exportDrawingPng(pageRef.current!, strokesRef.current),
+    [],
+  )
+  const hasStrokes = strokes.length > 0
+  useEffect(() => {
+    onExportChange?.(hasStrokes ? exportPng : null)
+    return () => onExportChange?.(null)
+  }, [hasStrokes, exportPng, onExportChange])
   const scrollTouches = useRef(new Map<number, number>())
 
   const point = (event: PointerEvent<SVGSVGElement>): Point => {
@@ -31,7 +53,8 @@ export default function PageDrawing({ children, onModeChange }: { children: Reac
       activeStroke.current = event.pointerId
       scrollTouches.current.clear()
       const firstPoint = point(event)
-      setStrokes((current) => [...current, [firstPoint]])
+      const { width, height } = event.currentTarget.getBoundingClientRect()
+      setStrokes((current) => [...current, { width: Math.round(width), height: Math.round(height), points: [firstPoint] }])
     } else return
     if (event.isTrusted) event.currentTarget.setPointerCapture(event.pointerId)
   }
@@ -44,7 +67,7 @@ export default function PageDrawing({ children, onModeChange }: { children: Reac
     } else if (activeStroke.current === event.pointerId) {
       const next = point(event)
       setStrokes((current) => current.map((stroke, index) =>
-        index === current.length - 1 ? [...stroke, next] : stroke,
+        index === current.length - 1 ? { ...stroke, points: [...stroke.points, next] } : stroke,
       ))
     }
   }
@@ -71,10 +94,10 @@ export default function PageDrawing({ children, onModeChange }: { children: Reac
       </div>
       {(mode !== 'read' || strokes.length > 0) && (
         <p className="drawing-notice">
-          Drawings are temporary: leaving this page or changing history discards them. They are not included in replies yet.
+          Drawings are temporary: leaving this page or changing history discards them. They are attached to your reply as an image.
         </p>
       )}
-      <div className="drawing-page">
+      <div className="drawing-page" ref={pageRef}>
         {children}
         <svg
           className={`drawing-layer${mode === 'read' ? ' drawing-layer-read' : ''}`}
@@ -87,10 +110,10 @@ export default function PageDrawing({ children, onModeChange }: { children: Reac
           onPointerCancel={stop}
           onLostPointerCapture={stop}
         >
-          {strokes.map((stroke, index) => (
+          {strokes.map(({ points }, index) => (
             <polyline
               key={index}
-              points={[...stroke, stroke[stroke.length - 1]].map(({ x, y }) => `${x * 1000},${y * 1000}`).join(' ')}
+              points={[...points, points[points.length - 1]].map(({ x, y }) => `${x * 1000},${y * 1000}`).join(' ')}
               fill="none"
               stroke="#cf222e"
               strokeWidth="3"
