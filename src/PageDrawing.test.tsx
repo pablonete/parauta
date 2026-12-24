@@ -187,7 +187,7 @@ it('pastes an image as the drawing background and offers it for reply export', a
 
   const image = await screen.findByRole('img', { name: 'Pasted screenshot to annotate' })
   expect(image.getAttribute('src')).toMatch(/^data:image\/png;base64,/)
-  expect(onExportChange).toHaveBeenLastCalledWith(expect.objectContaining({ hasImage: true }))
+  expect(onExportChange).toHaveBeenLastCalledWith(expect.objectContaining({ hasImage: true, imageCount: 1 }))
   const drawing = onExportChange.mock.lastCall![0] as { exportPng: () => Promise<string[]> }
   await drawing.exportPng()
   expect(vi.mocked(exportDrawingPng).mock.lastCall).toMatchObject([
