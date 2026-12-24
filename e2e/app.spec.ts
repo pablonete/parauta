@@ -240,3 +240,32 @@ test('previews and posts a reply as a comment', async ({ page }) => {
   await expect(preview).toHaveCount(0)
   expect(postedBody).toEqual({ body: 'Review from the notebook.' })
 })
+
+test('replying back posts the comment and hands the issue back', async ({ page }) => {
+  const calls: string[] = []
+  await page.route('**/api/repos/demo/garden-journal/issues/*/reply-back', async (route) => {
+    if (route.request().method() === 'POST') {
+      calls.push('reply-back')
+      await route.fulfill({ status: 201, json: { comment: { id: 8 }, assignee: 'alice', assigned: true } })
+      return
+    }
+    await route.fulfill({ json: { assignee: 'alice' } })
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+  await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
+  await page.getByRole('textbox', { name: 'Reply' }).fill('Done.')
+  await page.getByRole('button', { name: 'Preview reply' }).click()
+  const preview = page.getByRole('dialog', { name: 'Preview reply' })
+  await preview.getByRole('button', { name: 'Choose how to reply' }).click()
+  const menu = preview.getByRole('menu', { name: 'Reply options' })
+  await expect(menu.getByRole('menuitem', { name: 'Reply back to alice' })).toBeEnabled()
+  const box = await menu.boundingBox()
+  const viewport = page.viewportSize()!
+  expect(box!.x).toBeGreaterThanOrEqual(0)
+  expect(box!.y).toBeGreaterThanOrEqual(0)
+  expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width)
+  await menu.getByRole('menuitem', { name: 'Reply back to alice' }).click()
+  await expect(preview).toHaveCount(0)
+  expect(calls).toEqual(['reply-back'])
+})

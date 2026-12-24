@@ -298,6 +298,9 @@ function ReplyInput({
   const [previewOpen, setPreviewOpen] = useState(false)
   const [posting, setPosting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [replyBackTo, setReplyBackTo] = useState<string | null>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const cancelPreviewRef = useRef<HTMLButtonElement>(null)
   const previewDialogRef = useRef<HTMLElement>(null)
@@ -315,6 +318,26 @@ function ReplyInput({
       root.style.removeProperty('--reply-height')
     }
   }, [height])
+  const [targetVersion, setTargetVersion] = useState(0)
+  useEffect(() => {
+    let cancelled = false
+    const token = readStoredToken()
+    fetch(`/api/repos/${notebookId}/issues/${pageNumber}/reply-back`, {
+      headers: token ? { authorization: `Bearer ${token}` } : {},
+    })
+      .then(async (response) => {
+        if (!response.ok) return null
+        const data = (await response.json()) as { assignee?: unknown } | null
+        return typeof data?.assignee === 'string' ? data.assignee : null
+      })
+      .catch(() => null)
+      .then((assignee) => {
+        if (!cancelled) setReplyBackTo(assignee)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [notebookId, pageNumber, targetVersion])
   const setHeight = (value: number) => setRequestedHeight(clampReplyHeight(value, window.innerHeight))
   const startDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     const startY = event.clientY
@@ -378,14 +401,15 @@ function ReplyInput({
       document.body.style.overflow = previousOverflow
     }
   }, [previewOpen, posting])
-  const postReply = async () => {
-    if (!text.trim() || posting) return
+  const postReply = async (replyBack: boolean) => {
+    if (!text.trim() || posting || (replyBack && !replyBackTo)) return
     setPosting(true)
     setError(null)
+    setMenuOpen(false)
     try {
       const token = readStoredToken()
       const response = await fetch(
-        `/api/repos/${notebookId}/issues/${pageNumber}/comments`,
+        `/api/repos/${notebookId}/issues/${pageNumber}/${replyBack ? 'reply-back' : 'comments'}`,
         {
           method: 'POST',
           headers: {
@@ -396,16 +420,24 @@ function ReplyInput({
         },
       )
       if (!response.ok) throw new Error(await errorMessage(response))
+      const result = replyBack ? ((await response.json()) as { assigned?: boolean }) : null
+      setNotice(
+        result && result.assigned === false
+          ? `Your reply was posted, but the issue could not be assigned back to ${replyBackTo}. Assign it manually; do not post the reply again.`
+          : null,
+      )
       setText('')
       setPreviewOpen(false)
       inputRef.current?.focus()
       onPosted()
+      setTargetVersion((value) => value + 1)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Could not post reply.')
     } finally {
       setPosting(false)
     }
   }
+  const defaultReplyBack = replyBackTo !== null
   return (
     <div className="reply-dock">
       <div
@@ -438,6 +470,11 @@ function ReplyInput({
       >
         Preview reply
       </Button>
+      {notice && (
+        <p role="alert" className="reply-notice">
+          {notice}
+        </p>
+      )}
       {previewOpen && (
         <div className="reply-preview-backdrop">
           <section
@@ -462,9 +499,40 @@ function ReplyInput({
               >
                 Cancel
               </Button>
-              <Button variant="primary" onClick={postReply} disabled={posting}>
-                {posting ? 'Posting…' : 'Post reply'}
-              </Button>
+              <div className="reply-split">
+                <Button
+                  variant="primary"
+                  onClick={() => postReply(defaultReplyBack)}
+                  disabled={posting}
+                >
+                  {posting ? 'Posting…' : defaultReplyBack ? 'Reply back' : 'Post reply'}
+                </Button>
+                <Button
+                  variant="primary"
+                  aria-label="Choose how to reply"
+                  aria-haspopup="menu"
+                  aria-expanded={menuOpen}
+                  onClick={() => setMenuOpen((open) => !open)}
+                  disabled={posting}
+                >
+                  ▾
+                </Button>
+                {menuOpen && (
+                  <div role="menu" aria-label="Reply options" className="reply-menu">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={!replyBackTo}
+                      onClick={() => postReply(true)}
+                    >
+                      Reply back{replyBackTo ? ` to ${replyBackTo}` : ''}
+                    </button>
+                    <button type="button" role="menuitem" onClick={() => postReply(false)}>
+                      Reply
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </section>
         </div>
@@ -717,6 +785,7 @@ function PageView({
         )}
       </div>
       <ReplyInput
+        key={`${notebook.id}#${page.number}`}
         notebookId={notebook.id}
         pageNumber={page.number}
         onPosted={reloadComments}

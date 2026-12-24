@@ -250,6 +250,29 @@ export function createGitHubClient({
         allowEmpty: true,
       })
     },
+    // The person the issue was assigned to before its current assignee, never
+    // the token's own user. Null when there is none.
+    async findReplyBackAssignee(owner, repo, number) {
+      const [viewer, issue, events] = await Promise.all([
+        requestJson('GET', '/user'),
+        requestJson('GET', `${repoPath(owner, repo)}/issues/${number}`),
+        requestAll(`${repoPath(owner, repo)}/issues/${number}/timeline?per_page=${PAGE_SIZE}`),
+      ])
+      const current = new Set((issue.assignees ?? []).map((user) => user.login.toLowerCase()))
+      const me = String(viewer.login ?? '').toLowerCase()
+      for (const event of events.slice().reverse()) {
+        const login = event?.assignee?.login
+        if (!['assigned', 'unassigned'].includes(event?.event) || !login) continue
+        if (current.has(login.toLowerCase()) || login.toLowerCase() === me) continue
+        return login
+      }
+      return null
+    },
+    async assignIssue(owner, repo, number, login) {
+      await requestJson('PATCH', `${repoPath(owner, repo)}/issues/${number}`, {
+        assignees: [login],
+      })
+    },
     async createComment(owner, repo, number, body) {
       return toComment(
         await requestJson(

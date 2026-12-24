@@ -2,7 +2,7 @@
 
 Parauta is a notebook for GitHub issues, made for phones and tablets. Each repository is a notebook and each issue is a page.
 
-**Works today:** browse notebooks, recently updated issues and issue pages, in a demo with synthetic data or against your own GitHub account when self-hosted. When self-hosted, you can also reply to an issue with a typed comment (preview, then post).
+**Works today:** browse notebooks, recently updated issues and issue pages, in a demo with synthetic data or against your own GitHub account when self-hosted. When self-hosted, you can also reply to an issue with a typed comment (preview, then post). If the issue was assigned to someone else before it reached you, *Reply back* is the default: it posts your reply and assigns the issue back to that person; the dropdown next to it lets you post a plain *Reply* instead.
 
 **Planned:** giving feedback with drawings and in-place annotations, plus multi-user sign-in. Follow the open issues below for what is coming.
 
