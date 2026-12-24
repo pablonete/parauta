@@ -23,6 +23,41 @@ type TextRegion = {
   highlights: { x: number; y: number; width: number; height: number }[]
 }
 
+const MAX_PNG_BYTES = 9 * 1024 * 1024
+// Base64 inflates by a third, and the server accepts 20 MB requests
+const MAX_TOTAL_PNG_BYTES = 14 * 1024 * 1024
+export const MAX_PASTED_PIXELS = 50_000_000
+
+// Decodes a pasted image up front, so a corrupt one is rejected before it replaces anything.
+export async function decodePastedImage(source: string): Promise<{ width: number; height: number }> {
+  const image = new Image()
+  image.src = source
+  try {
+    await image.decode()
+  } catch {
+    throw new Error('The pasted image could not be read. Try another image.')
+  }
+  const { naturalWidth: width, naturalHeight: height } = image
+  if (width <= 0 || height <= 0) throw new Error('The pasted image could not be read. Try another image.')
+  if (width * height > MAX_PASTED_PIXELS) throw new Error('The pasted image has too many pixels. Paste a smaller one.')
+  return { width, height }
+}
+
+// Encodes the canvas, shrinking it until the PNG fits what the server accepts.
+async function encodePng(source: HTMLCanvasElement, maxBytes: number): Promise<Blob> {
+  let canvas = source
+  for (;;) {
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
+    if (!blob) throw new Error('Could not export the drawing.')
+    if (blob.size <= maxBytes || canvas.width <= 64) return blob
+    const smaller = document.createElement('canvas')
+    smaller.width = Math.max(1, Math.round(canvas.width * 0.7))
+    smaller.height = Math.max(1, Math.round(canvas.height * 0.7))
+    smaller.getContext('2d')!.drawImage(canvas, 0, 0, smaller.width, smaller.height)
+    canvas = smaller
+  }
+}
+
 // Draws the visible text of `page` with the browser's own line layout, by
 // reading each character's rectangle, so the image matches what was on screen.
 function paintText(context: CanvasRenderingContext2D, page: HTMLElement, origin: DOMRect, vertical?: { top: number; bottom: number }) {
@@ -74,6 +109,7 @@ async function renderLayout(
   height: number,
   strokes: Stroke[],
   pins: Pin[],
+  maxBytes: number,
   region?: TextRegion,
 ): Promise<string> {
   const host = document.createElement('div')
@@ -109,12 +145,22 @@ async function renderLayout(
     }
   }
   try {
-    paintText(
-      context,
-      copy,
-      copy.getBoundingClientRect(),
-      region && { top: region.y, bottom: region.y + region.height },
-    )
+    const images = Array.from(copy.querySelectorAll<HTMLImageElement>('.pasted-image'))
+    if (images.length > 0) {
+      const origin = copy.getBoundingClientRect()
+      for (const image of images) {
+        await image.decode()
+        const rect = image.getBoundingClientRect()
+        context.drawImage(image, rect.left - origin.left, rect.top - origin.top, rect.width, rect.height)
+      }
+    } else {
+      paintText(
+        context,
+        copy,
+        copy.getBoundingClientRect(),
+        region && { top: region.y, bottom: region.y + region.height },
+      )
+    }
   } finally {
     host.remove()
   }
@@ -145,8 +191,7 @@ async function renderLayout(
     context.fillStyle = '#ffffff'
     context.fillText(String(pin.number), pin.x * width, pin.y * height + 1)
   }
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
-  if (!blob) throw new Error('Could not export the drawing.')
+  const blob = await encodePng(canvas, maxBytes)
   const bytes = new Uint8Array(await blob.arrayBuffer())
   let binary = ''
   for (let index = 0; index < bytes.length; index += 0x8000) {
@@ -179,7 +224,7 @@ export function exportTextSelectionPng(page: HTMLElement, range: Range): Promise
   const right = Math.min(pageRect.width, bounds.right - pageRect.left + padding)
   const bottom = Math.min(pageRect.height, bounds.bottom - pageRect.top + padding, y + MAX_REGION_HEIGHT)
   if (right <= x || bottom <= y) throw new Error('Could not capture the selected text.')
-  return renderLayout(page, pageRect.width, pageRect.height, [], [], {
+  return renderLayout(page, pageRect.width, pageRect.height, [], [], MAX_PNG_BYTES, {
     x,
     y,
     width: right - x,
@@ -210,7 +255,12 @@ export function imageIndexes(strokes: Stroke[], pins: Pin[]): { pinImages: numbe
 // keeps the layout size it was drawn at, and strokes drawn at different sizes
 // (before and after rotating or resizing) go into separate images, each laid
 // out at its own size, so every mark stays on the text it was drawn on.
-export async function exportDrawingPng(page: HTMLElement, strokes: Stroke[], pins: Pin[] = []): Promise<string[]> {
+export async function exportDrawingPng(
+  page: HTMLElement,
+  strokes: Stroke[],
+  pins: Pin[] = [],
+  pastedImageSize: { width: number; height: number } | null = null,
+): Promise<string[]> {
   const layouts = new Map<string, { width: number; height: number; strokes: Stroke[]; pins: Pin[] }>()
   const layoutFor = ({ width, height }: { width: number; height: number }) => {
     const key = `${width}x${height}`
@@ -219,13 +269,15 @@ export async function exportDrawingPng(page: HTMLElement, strokes: Stroke[], pin
   }
   for (const stroke of strokes) layoutFor(stroke).strokes.push(stroke)
   for (const pin of pins) layoutFor(pin).pins.push(pin)
+  // Fixed when the image was pasted, so a retry after rotating exports the same PNG
+  if (pastedImageSize && layouts.size === 0) layoutFor(pastedImageSize)
   if (layouts.size > MAX_IMAGES) {
     throw new Error('The drawing spans too many screen sizes to attach. Undo some strokes or draw again without resizing.')
   }
   const images: string[] = []
   for (const group of layouts.values()) {
     if (group.width <= 0 || group.height <= 0) throw new Error('Could not export the drawing.')
-    images.push(await renderLayout(page, group.width, group.height, group.strokes, group.pins))
+    images.push(await renderLayout(page, group.width, group.height, group.strokes, group.pins, Math.min(MAX_PNG_BYTES, Math.floor(MAX_TOTAL_PNG_BYTES / layouts.size))))
   }
   return images
 }

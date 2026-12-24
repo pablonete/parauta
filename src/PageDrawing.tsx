@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { Button } from '@primer/react'
-import { exportDrawingPng, imageIndexes, type Pin, type Stroke } from './drawing-export'
+import { decodePastedImage, exportDrawingPng, imageIndexes, type Pin, type Stroke } from './drawing-export'
 
 type Point = Stroke['points'][number]
 
@@ -11,6 +11,25 @@ export type DrawingExport = {
   pins: (Pin & { image: number })[]
   imageCount: number
   hasStrokes: boolean
+  hasImage: boolean
+}
+
+function readPastedImage(file: File): Promise<string> {
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+    return Promise.reject(new Error('Paste a PNG, JPEG, or WebP image.'))
+  }
+  if (file.size > 10 * 1024 * 1024) {
+    return Promise.reject(new Error('The pasted image must be 10 MB or smaller.'))
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result === 'string') resolve(reader.result)
+      else reject(new Error('Could not read the pasted image.'))
+    }
+    reader.onerror = () => reject(new Error('Could not read the pasted image.'))
+    reader.readAsDataURL(file)
+  })
 }
 
 export default function PageDrawing({
@@ -28,12 +47,19 @@ export default function PageDrawing({
     onModeChange?.(next)
   }
   const [strokes, setStrokes] = useState<Stroke[]>([])
+  const [pastedImage, setPastedImage] = useState<string | null>(null)
+  const [imageSize, setImageSize] = useState<{ width: number; height: number } | null>(null)
+  const [pasteError, setPasteError] = useState<string | null>(null)
   const activeStroke = useRef<number | null>(null)
   const pageRef = useRef<HTMLDivElement>(null)
   const strokesRef = useRef<Stroke[]>([])
+  const imageSizeRef = useRef<{ width: number; height: number } | null>(null)
   useEffect(() => {
     strokesRef.current = strokes
   }, [strokes])
+  useEffect(() => {
+    imageSizeRef.current = imageSize
+  }, [imageSize])
   const [pins, setPins] = useState<Pin[]>([])
   const [pending, setPending] = useState<Omit<Pin, 'number' | 'text'> | null>(null)
   const [pendingText, setPendingText] = useState('')
@@ -47,10 +73,10 @@ export default function PageDrawing({
     pinsRef.current = allPins
   })
   const exportPng = useCallback(
-    () => exportDrawingPng(pageRef.current!, strokesRef.current, pinsRef.current),
+    () => exportDrawingPng(pageRef.current!, strokesRef.current, pinsRef.current, imageSizeRef.current),
     [],
   )
-  const hasContent = strokes.length > 0 || allPins.length > 0
+  const hasContent = strokes.length > 0 || allPins.length > 0 || pastedImage !== null
   const hasStrokes = strokes.length > 0
   const { pinImages, imageCount } = imageIndexes(strokes, allPins)
   const pinImagesKey = pinImages.join()
@@ -65,10 +91,11 @@ export default function PageDrawing({
     onExportChange?.({
       exportPng,
       pins: current.map((pin, index) => ({ ...pin, image: images[index] || 1 })),
-      imageCount,
+      imageCount: Math.max(imageCount, pastedImage ? 1 : 0),
       hasStrokes,
+      hasImage: pastedImage !== null,
     })
-  }, [hasContent, hasStrokes, pinsKey, pinImagesKey, imageCount, exportPng, onExportChange])
+  }, [hasContent, hasStrokes, pinsKey, pinImagesKey, imageCount, pastedImage, exportPng, onExportChange])
   useEffect(() => () => onExportChange?.(null), [onExportChange])
   const formRef = useRef<HTMLTextAreaElement>(null)
   const formBoxRef = useRef<HTMLDivElement>(null)
@@ -144,6 +171,45 @@ export default function PageDrawing({
     scrollTouches.current.delete(event.pointerId)
     if (activeStroke.current === event.pointerId) activeStroke.current = null
   }
+  const errorRef = useRef<HTMLParagraphElement>(null)
+  // A paste forwarded from the Reply box may fail while the paste field is off screen
+  useEffect(() => {
+    if (pasteError) errorRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [pasteError])
+  const hasMarks = strokes.length > 0 || allPins.length > 0
+  const clearMarks = () => {
+    activeStroke.current = null
+    setStrokes([])
+    setPins([])
+    setPending(null)
+    setPendingText('')
+  }
+  const removeImage = () => {
+    if (hasMarks && !window.confirm('Removing the image discards your current drawing and numbered comments. Continue?')) return
+    setPastedImage(null)
+    setImageSize(null)
+    clearMarks()
+  }
+  const pasteImage = async (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const item = Array.from(event.clipboardData.items).find((candidate) => candidate.type.startsWith('image/'))
+    const file = item?.getAsFile() ?? Array.from(event.clipboardData.files).find((candidate) => candidate.type.startsWith('image/'))
+    if (!file) return
+    event.preventDefault()
+    event.currentTarget.value = ''
+    setPasteError(null)
+    try {
+      const data = await readPastedImage(file)
+      const natural = await decodePastedImage(data)
+      // Marks may have been added while the image was decoding
+      if ((strokesRef.current.length > 0 || pinsRef.current.length > 0) && !window.confirm('Pasting an image discards your current drawing and numbered comments. Continue?')) return
+      const width = Math.round(pageRef.current?.getBoundingClientRect().width || 0) || natural.width
+      setImageSize({ width, height: Math.max(1, Math.round((width * natural.height) / natural.width)) })
+      setPastedImage(data)
+      clearMarks()
+    } catch (failure) {
+      setPasteError(failure instanceof Error ? failure.message : 'Could not read the pasted image.')
+    }
+  }
 
   return (
     <>
@@ -180,13 +246,28 @@ export default function PageDrawing({
           </div>
         </div>
       )}
+      <label className="drawing-paste-label" htmlFor="drawing-paste">
+        {pastedImage ? 'Replace pasted image' : 'Paste a screenshot here'}
+      </label>
+      <textarea
+        id="drawing-paste"
+        className="drawing-paste-input"
+        aria-label="Paste a screenshot"
+        placeholder="Tap here, then paste an image"
+        rows={1}
+        onPaste={pasteImage}
+      />
+      {pastedImage && <Button className="drawing-remove-image" onClick={removeImage}>Remove pasted image</Button>}
+      {pasteError && <p className="drawing-error" role="alert" ref={errorRef}>{pasteError}</p>}
       {(mode !== 'read' || hasContent) && (
         <p className="drawing-notice">
-          Drawings are temporary: leaving this page or changing history discards them. They are attached to your reply as an image.
+          Drawings and comments are temporary: leaving this page or changing history discards them. They are attached to your reply as an image.
         </p>
       )}
-      <div className="drawing-page" ref={pageRef}>
-        {children}
+      <div className={`drawing-page${pastedImage ? ' drawing-page-image' : ''}`} ref={pageRef}>
+        {pastedImage ? (
+          <img className="pasted-image" src={pastedImage} alt="Pasted screenshot to annotate" />
+        ) : children}
         <svg
           className={`drawing-layer${mode === 'read' ? ' drawing-layer-read' : mode === 'comment' ? ' drawing-layer-comment' : ''}`}
           aria-label="Drawing layer"
