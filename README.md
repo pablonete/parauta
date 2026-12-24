@@ -29,12 +29,12 @@ The snapshot below is refreshed by an automated workflow, but it may be out of d
 - [#17 Register the GitHub App](https://github.com/pablonete/parauta/issues/17) — Awaiting owner
 - [#19 Protect \`main\` with a ruleset](https://github.com/pablonete/parauta/issues/19) — Awaiting owner
 - [#53 Attach a screenshot of what each in\-place comment points at](https://github.com/pablonete/parauta/issues/53) — Blocked
-- [#55 Attach the drawing to the reply](https://github.com/pablonete/parauta/issues/55) — Blocked
 - [#56 Numbered comments on the image](https://github.com/pablonete/parauta/issues/56) — Blocked
 - [#57 Paste a screenshot, then draw and comment on it](https://github.com/pablonete/parauta/issues/57) — Blocked
 - [#59 Summarize comments in the history panel](https://github.com/pablonete/parauta/issues/59) — Blocked
 - [#60 Plugin contract](https://github.com/pablonete/parauta/issues/60) — Blocked
-- [+6 more](https://github.com/pablonete/parauta/issues)
+- [#61 Built\-in diagram plugin](https://github.com/pablonete/parauta/issues/61) — Blocked
+- [+5 more](https://github.com/pablonete/parauta/issues)
 
 ### Recently deployed
 
