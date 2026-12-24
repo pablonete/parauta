@@ -214,6 +214,36 @@ test('comments on selected page text and adds the comment to the reply', async (
   })
 })
 
+test('attaches the drawing over the page text to the reply as a PNG', async ({ page }) => {
+  let posted: { body: string; requestId: string; attachments: { contentType: string; data: string }[] } | undefined
+  await page.route('**/api/repos/demo/garden-journal/issues/*/comments/images', async (route) => {
+    posted = route.request().postDataJSON()
+    await route.fulfill({ status: 201, json: { id: 8 } })
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+  await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
+  await page.getByRole('button', { name: 'Draw with finger' }).click()
+  const layer = page.getByLabel('Drawing layer')
+  await layer.evaluate((element) => {
+    const rect = element.getBoundingClientRect()
+    for (const [type, x, y] of [['pointerdown', 10, 10], ['pointermove', 60, 40], ['pointerup', 60, 40]] as const) {
+      element.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, pointerId: 21, pointerType: 'touch', clientX: rect.left + x, clientY: rect.top + y,
+      }))
+    }
+  })
+  await expect(page.getByText('Feedback in this reply: 1 drawing')).toBeVisible()
+  await page.getByRole('button', { name: 'Preview reply' }).click()
+  const preview = page.getByRole('dialog', { name: 'Preview reply' })
+  await expect(preview.getByRole('heading', { name: 'Drawing' })).toBeVisible()
+  await preview.getByRole('button', { name: 'Post reply' }).click()
+  await expect.poll(() => posted?.attachments.length).toBe(1)
+  expect(posted!.attachments[0].contentType).toBe('image/png')
+  expect(Buffer.from(posted!.attachments[0].data, 'base64').subarray(1, 4).toString()).toBe('PNG')
+  await expect(page.getByLabel('Drawing layer').locator('polyline')).toHaveCount(0)
+})
+
 test('shows the comment button when a drag ends over the reply dock', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: 'Garden journal', exact: true }).click()

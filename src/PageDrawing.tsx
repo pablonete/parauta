@@ -1,12 +1,20 @@
-import { useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { Button } from '@primer/react'
+import { exportDrawingPng, type Stroke } from './drawing-export'
 
-type Point = { x: number; y: number }
-type Stroke = Point[]
+type Point = Stroke[number]
 
 type Mode = 'read' | 'pen' | 'finger'
 
-export default function PageDrawing({ children, onModeChange }: { children: ReactNode; onModeChange?: (mode: Mode) => void }) {
+export default function PageDrawing({
+  children,
+  onModeChange,
+  onExportChange,
+}: {
+  children: ReactNode
+  onModeChange?: (mode: Mode) => void
+  onExportChange?: (exportPng: (() => Promise<string>) | null) => void
+}) {
   const [mode, setModeState] = useState<Mode>('read')
   const setMode = (next: Mode) => {
     setModeState(next)
@@ -14,6 +22,21 @@ export default function PageDrawing({ children, onModeChange }: { children: Reac
   }
   const [strokes, setStrokes] = useState<Stroke[]>([])
   const activeStroke = useRef<number | null>(null)
+  const pageRef = useRef<HTMLDivElement>(null)
+  const layerRef = useRef<SVGSVGElement>(null)
+  const strokesRef = useRef<Stroke[]>([])
+  useEffect(() => {
+    strokesRef.current = strokes
+  }, [strokes])
+  const exportPng = useCallback(
+    () => exportDrawingPng(pageRef.current!, layerRef.current!, strokesRef.current),
+    [],
+  )
+  const hasStrokes = strokes.length > 0
+  useEffect(() => {
+    onExportChange?.(hasStrokes ? exportPng : null)
+    return () => onExportChange?.(null)
+  }, [hasStrokes, exportPng, onExportChange])
   const scrollTouches = useRef(new Map<number, number>())
 
   const point = (event: PointerEvent<SVGSVGElement>): Point => {
@@ -71,12 +94,13 @@ export default function PageDrawing({ children, onModeChange }: { children: Reac
       </div>
       {(mode !== 'read' || strokes.length > 0) && (
         <p className="drawing-notice">
-          Drawings are temporary: leaving this page or changing history discards them. They are not included in replies yet.
+          Drawings are temporary: leaving this page or changing history discards them. They are attached to your reply as an image.
         </p>
       )}
-      <div className="drawing-page">
+      <div className="drawing-page" ref={pageRef}>
         {children}
         <svg
+          ref={layerRef}
           className={`drawing-layer${mode === 'read' ? ' drawing-layer-read' : ''}`}
           aria-label="Drawing layer"
           viewBox="0 0 1000 1000"

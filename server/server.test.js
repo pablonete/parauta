@@ -1189,6 +1189,26 @@ test('reply back posts the comment and assigns the issue to the previous assigne
   })
 })
 
+test('reply back can carry the drawing as an image', async () => {
+  const store = fakeCommentStore()
+  const replyBack = replyBackGitHub()
+  const fetchImpl = (url, options) =>
+    new URL(url).pathname.endsWith('/comments') ? store.fetchImpl(url, options) : replyBack.fetchImpl(url, options)
+  await withApiServer({ tokenProvider: async () => 't', ...store, fetchImpl }, async (base) => {
+    const response = await fetch(`${base}/api/repos/o/r/issues/3/reply-back`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        requestId: 'request-0002',
+        attachments: [{ contentType: 'image/png', data: pngBase64, alt: 'Drawing' }],
+      }),
+    })
+    assert.equal(response.status, 201)
+    assert.equal((await response.json()).assignee, 'alice')
+    assert.equal(store.comments.length, 1)
+  })
+})
+
 test('reply back still reports the comment when reassigning fails', async () => {
   const { fetchImpl } = replyBackGitHub({ assignFails: true })
   await withApiServer({ tokenProvider: async () => 't', fetchImpl }, async (base) => {

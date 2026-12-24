@@ -196,17 +196,41 @@ async function handleGitHubApi(request, response, github, url, postWithAttachmen
         assignee: await github.findReplyBackAssignee(owner, repo, number),
       })
     } else if (number && replyBack && method === 'POST') {
-      const { body } = await readJsonBody(request)
-      if (typeof body !== 'string' || !body.trim()) {
-        sendJson(response, 400, { error: 'body is required' })
+      const { body, attachments, requestId } = await readJsonBody(
+        request,
+        MAX_ATTACHMENTS_REQUEST_BYTES,
+      )
+      const withImages = attachments !== undefined
+      if (withImages ? body !== undefined && typeof body !== 'string' : typeof body !== 'string' || !body.trim()) {
+        sendJson(response, 400, { error: withImages ? 'body must be a string' : 'body is required' })
         return true
       }
+      if (withImages && !isValidRequestId(requestId)) {
+        sendJson(response, 400, { error: 'requestId is required' })
+        return true
+      }
+      if (!withImages && body.length > 1_000_000) {
+        sendJson(response, 413, { error: 'Request body too large' })
+        return true
+      }
+      const parsedAttachments = withImages ? parseAttachments(attachments) : null
       const assignee = await github.findReplyBackAssignee(owner, repo, number)
       if (!assignee) {
         sendJson(response, 409, { error: 'There is no previous assignee to reply back to.' })
         return true
       }
-      const comment = await github.createComment(owner, repo, number, body)
+      const comment = parsedAttachments
+        ? (
+            await postWithAttachments({
+              owner,
+              repo,
+              number,
+              body: (body ?? '').trim(),
+              attachments: parsedAttachments,
+              requestId,
+            })
+          ).comment
+        : await github.createComment(owner, repo, number, body)
       let assigned = true
       try {
         await github.assignIssue(owner, repo, number, assignee)

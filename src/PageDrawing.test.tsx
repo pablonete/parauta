@@ -5,6 +5,9 @@ import { afterEach, expect, it, vi } from 'vitest'
 
 afterEach(cleanup)
 import PageDrawing from './PageDrawing'
+import { exportDrawingPng } from './drawing-export'
+
+vi.mock('./drawing-export', () => ({ exportDrawingPng: vi.fn(async () => 'cG5n') }))
 
 it('draws with a pen while finger gestures scroll, and can undo the stroke', async () => {
   const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
@@ -75,4 +78,24 @@ it('does not append to the previous stroke after undo during a stroke', async ()
   fireEvent.pointerMove(layer, { pointerId: 2, pointerType: 'pen', clientX: 90, clientY: 90 })
   expect(layer.querySelector('polyline')?.getAttribute('points')).toBe('100,100 100,100')
   scrollBy.mockRestore()
+})
+
+it('offers the drawing for export only while it has strokes', async () => {
+  const onExportChange = vi.fn()
+  render(<ThemeProvider><PageDrawing onExportChange={onExportChange}>Page text</PageDrawing></ThemeProvider>)
+  expect(onExportChange).toHaveBeenLastCalledWith(null)
+  await userEvent.click(screen.getByRole('button', { name: 'Draw with pen' }))
+  const layer = screen.getByLabelText('Drawing layer')
+  vi.spyOn(layer, 'getBoundingClientRect').mockReturnValue({
+    left: 0, top: 0, width: 100, height: 100, right: 100, bottom: 100, x: 0, y: 0,
+    toJSON: () => ({}),
+  })
+  fireEvent.pointerDown(layer, { pointerId: 1, pointerType: 'pen', clientX: 10, clientY: 10 })
+  fireEvent.pointerMove(layer, { pointerId: 1, pointerType: 'pen', clientX: 50, clientY: 50 })
+  fireEvent.pointerUp(layer, { pointerId: 1, pointerType: 'pen' })
+  const exportPng = onExportChange.mock.lastCall![0] as () => Promise<string>
+  expect(await exportPng()).toBe('cG5n')
+  expect(vi.mocked(exportDrawingPng).mock.lastCall![2]).toHaveLength(1)
+  await userEvent.click(screen.getByRole('button', { name: 'Undo stroke' }))
+  expect(onExportChange).toHaveBeenLastCalledWith(null)
 })
