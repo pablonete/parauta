@@ -272,7 +272,7 @@ function PageMeta({ page }: { page: Page }) {
   )
 }
 
-const REPLY_MIN_HEIGHT = 48
+const REPLY_MIN_HEIGHT = 64
 const REPLY_DEFAULT_HEIGHT = 96
 
 const REPLY_HANDLE_HEIGHT = 28
@@ -339,6 +339,8 @@ function ReplyInput({
   }
   useEffect(() => {
     if (!previewOpen) return
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
     if (!posting) cancelPreviewRef.current?.focus()
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -371,7 +373,10 @@ function ReplyInput({
       }
     }
     window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+      document.body.style.overflow = previousOverflow
+    }
   }, [previewOpen, posting])
   const postReply = async () => {
     if (!text.trim() || posting) return

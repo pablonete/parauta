@@ -202,6 +202,20 @@ test('the reply input stays on screen when the viewport shrinks', async ({ page 
   expect(dock!.height).toBeLessThanOrEqual(page.viewportSize()!.height / 2 + 1)
 })
 
+test('the reply input is fully visible at its minimum height', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+  await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
+  const handle = page.getByRole('separator', { name: 'Resize reply input' })
+  await handle.focus()
+  for (let i = 0; i < 40; i++) await page.keyboard.press('ArrowDown')
+  const textarea = await page.locator('.reply-input').boundingBox()
+  const button = await page.getByRole('button', { name: 'Preview reply' }).boundingBox()
+  const handleBox = await handle.boundingBox()
+  expect(textarea!.y + textarea!.height).toBeLessThanOrEqual(page.viewportSize()!.height)
+  expect(button!.y).toBeGreaterThanOrEqual(handleBox!.y + handleBox!.height)
+})
+
 test('previews and posts a reply as a comment', async ({ page }) => {
   let postedBody: unknown
   await page.route('**/api/repos/demo/garden-journal/issues/*/comments', async (route) => {

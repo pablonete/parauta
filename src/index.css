@@ -467,7 +467,7 @@ body {
   min-height: 0;
   box-sizing: border-box;
   width: 100%;
-  padding: 8px 120px 44px 8px;
+  padding: 8px 120px 8px 8px;
   font: inherit;
   resize: none;
   border: 1px solid #d0d7de;
