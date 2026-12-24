@@ -68,6 +68,8 @@ function paintText(context: CanvasRenderingContext2D, page: HTMLElement, origin:
     const text = node.textContent ?? ''
     const parent = node.parentElement
     if (!parent || !text.trim()) continue
+    // Collapsed disclosure content is not visible, so it must not be painted.
+    if (parent.closest('details:not([open])') && !parent.closest('summary')) continue
     if (vertical) {
       range.selectNodeContents(node)
       const box = range.getBoundingClientRect()

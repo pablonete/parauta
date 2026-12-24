@@ -146,6 +146,7 @@ async function lookupNotebook(id: string): Promise<Notebook> {
     issueCount: Array.isArray((body as { issues?: unknown }).issues)
       ? (body as { issues: unknown[] }).issues.length
       : (body.issueCount ?? null),
+    topics: Array.isArray(body.topics) ? body.topics.filter((topic) => typeof topic === 'string') : [],
   }
 }
 
@@ -1232,6 +1233,22 @@ export default function App() {
     setAdded(next)
     writeAdded(next)
   }
+  const backfillTried = useRef(new Set<string>())
+  useEffect(() => {
+    // Entries saved before topics were stored need them for plugins to activate.
+    for (const item of added.filter((entry) => !entry.topics && !backfillTried.current.has(entry.id))) {
+      backfillTried.current.add(item.id)
+      lookupNotebook(item.id).then(
+        (found) =>
+          setAdded((current) => {
+            const next = current.map((entry) => (entry.id === item.id ? { ...entry, topics: found.topics } : entry))
+            writeAdded(next)
+            return next
+          }),
+        () => undefined,
+      )
+    }
+  }, [added])
   const hiddenLower = new Set(hiddenIds.map((id) => id.toLowerCase()))
   const recentShown =
     recentState.status === 'ready' && Array.isArray(recentState.data)

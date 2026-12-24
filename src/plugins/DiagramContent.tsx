@@ -29,6 +29,10 @@ function loadMermaid() {
     })
     return mermaid
   })
+  // A failed import (for example a network error) is retried on the next render.
+  mermaidPromise.catch(() => {
+    mermaidPromise = null
+  })
   return mermaidPromise
 }
 

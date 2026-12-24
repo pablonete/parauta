@@ -866,7 +866,16 @@ html:has(.reply-dock) {
   min-height: 44px;
   display: flex;
   align-items: center;
+  gap: 6px;
   cursor: pointer;
+}
+
+.diagram-source summary::before {
+  content: '▸';
+}
+
+.diagram-source[open] summary::before {
+  content: '▾';
 }
 
 .diagram-source pre {

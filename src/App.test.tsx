@@ -931,13 +931,33 @@ describe('hiding and adding notebooks', () => {
       ok: true,
       status: 200,
       headers: new Headers({ 'content-type': 'application/json' }),
-      json: async () => ({ id: 'o/new-one', name: 'o/new-one', description: 'Added.', issueCount: null }),
+      json: async () => ({ id: 'o/new-one', name: 'o/new-one', description: 'Added.', issueCount: null, topics: ['parauta-plugin-diagram'] }),
     })
     await userEvent.click(screen.getByRole('button', { name: 'Add' }))
 
     expect(await screen.findByRole('heading', { name: 'o/new-one' })).toBeInTheDocument()
     expect(fetchMock).toHaveBeenLastCalledWith('/api/notebooks/o/new-one', expect.anything())
-    expect(JSON.parse(localStorage.getItem('parauta.added')!)).toHaveLength(1)
+    expect(JSON.parse(localStorage.getItem('parauta.added')!)).toMatchObject([{ topics: ['parauta-plugin-diagram'] }])
+  })
+
+  it('backfills topics for notebooks added by URL before topics were stored', async () => {
+    localStorage.setItem('parauta.added', JSON.stringify([{ id: 'o/old', name: 'o/old', description: null, issueCount: null }]))
+    const fetchMock = vi.fn(async (url: string) => ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: async () =>
+        url === '/api/notebooks'
+          ? listed
+          : url === '/api/notebooks/o/old'
+            ? { id: 'o/old', name: 'o/old', description: null, issueCount: null, topics: ['parauta-plugin-diagram'] }
+            : [],
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    renderApp()
+    await waitFor(() =>
+      expect(JSON.parse(localStorage.getItem('parauta.added')!)).toMatchObject([{ id: 'o/old', topics: ['parauta-plugin-diagram'] }]),
+    )
   })
 
   it('rejects text that is not a repository URL and reports unknown repositories', async () => {

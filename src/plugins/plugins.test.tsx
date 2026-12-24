@@ -39,6 +39,13 @@ describe('parseDiagramBody', () => {
     ])
   })
 
+  it('handles indented and longer fences and skips mermaid examples inside other fences', () => {
+    expect(parseDiagramBody('   ```mermaid\nA --> B\n   ```')).toEqual([{ kind: 'diagram', source: 'A --> B' }])
+    expect(parseDiagramBody('````mermaid\nA\n```\nB\n````')).toEqual([{ kind: 'diagram', source: 'A\n```\nB' }])
+    const example = '````md\n```mermaid\nA --> B\n```\n````'
+    expect(parseDiagramBody(example)).toEqual([{ kind: 'text', text: example }])
+  })
+
   it('leaves other code fences as text', () => {
     expect(parseDiagramBody('```js\nalert(1)\n```')).toEqual([{ kind: 'text', text: '```js\nalert(1)\n```' }])
   })

@@ -921,3 +921,39 @@ test('renders a diagram on a page of a diagram repository', async ({ page }) => 
   await page.getByRole('button', { name: 'Add comment' }).click()
   await expect(page.getByTestId('drawing-pin')).toHaveText('1')
 })
+
+test('does not paint the collapsed diagram source into the exported page text', async ({ page }) => {
+  await page.addInitScript(() => {
+    const painted: string[] = []
+    ;(window as unknown as { painted: string[] }).painted = painted
+    const original = CanvasRenderingContext2D.prototype.fillText
+    CanvasRenderingContext2D.prototype.fillText = function (text: string, ...rest: [number, number]) {
+      painted.push(text)
+      return original.call(this, text, ...rest)
+    }
+  })
+  await page.route('**/api/notebooks/demo/trip-planner/issues', async (route) => {
+    const response = await route.fetch()
+    const issues = await response.json()
+    issues[0].body += '\n\nText after the diagram.'
+    await route.fulfill({ response, json: issues })
+  })
+  await page.route('**/api/repos/demo/trip-planner/issues/*/comments/images', (route) =>
+    route.fulfill({ status: 201, json: { id: 8 } }),
+  )
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Trip planner', exact: true }).click()
+  await page.getByRole('button', { name: 'Sketch the coastal route' }).click()
+  await expect(page.getByText('Text after the diagram.')).toBeVisible()
+  await page.getByRole('button', { name: 'Add numbered comment' }).click()
+  const layer = page.getByLabel('Drawing layer')
+  await layer.click({ position: { x: 20, y: 20 } })
+  await page.getByLabel('Comment 1').fill('Check the route')
+  await page.getByRole('button', { name: 'Add comment' }).click()
+  await page.getByRole('button', { name: 'Preview reply' }).click()
+  await page.getByRole('dialog', { name: 'Preview reply' }).getByRole('button', { name: 'Post reply' }).click()
+  await expect.poll(() => page.evaluate(() => (window as unknown as { painted: string[] }).painted.join(' '))).toContain('after')
+  const painted = await page.evaluate(() => (window as unknown as { painted: string[] }).painted.join(' '))
+  expect(painted).not.toContain('flowchart')
+  expect(painted).not.toContain('Cliff')
+})
