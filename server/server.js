@@ -214,23 +214,33 @@ async function handleGitHubApi(request, response, github, url, postWithAttachmen
         return true
       }
       const parsedAttachments = withImages ? parseAttachments(attachments) : null
-      const assignee = await github.findReplyBackAssignee(owner, repo, number)
-      if (!assignee) {
+      const target = { owner, repo, number }
+      // A replay of a posted request must not touch the assignee: after the
+      // first attempt assigned it, the "previous assignee" is someone else.
+      const replay = parsedAttachments ? await postWithAttachments.find({ ...target, requestId }) : null
+      let assignee = replay ? null : await github.findReplyBackAssignee(owner, repo, number)
+      if (!replay && !assignee) {
         sendJson(response, 409, { error: 'There is no previous assignee to reply back to.' })
         return true
       }
-      const comment = parsedAttachments
-        ? (
-            await postWithAttachments({
-              owner,
-              repo,
-              number,
-              body: (body ?? '').trim(),
-              attachments: parsedAttachments,
-              requestId,
-            })
-          ).comment
-        : await github.createComment(owner, repo, number, body)
+      let comment
+      if (parsedAttachments) {
+        const result = await postWithAttachments({
+          ...target,
+          body: (body ?? '').trim(),
+          attachments: parsedAttachments,
+          requestId,
+        })
+        if (result.duplicate) {
+          sendJson(response, 200, { comment: result.comment, duplicate: true })
+          return true
+        }
+        comment = result.comment
+        // The previous attempt left a partial comment, so this one is the first complete post.
+        assignee ??= await github.findReplyBackAssignee(owner, repo, number)
+      } else {
+        comment = await github.createComment(owner, repo, number, body)
+      }
       let assigned = true
       try {
         await github.assignIssue(owner, repo, number, assignee)

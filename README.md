@@ -113,7 +113,7 @@ Retries never duplicate or silently truncate a comment. The comment carries a hi
 
 Known limit: completeness is judged by counting images in the comment. If someone removes an image from the posted comment on GitHub and the client then retries with the same `requestId`, the server treats the comment as incomplete, deletes it and posts it again.
 
-The app's reply box posts plain typed comments through the comments endpoint (or the reply-back endpoint, which also reassigns the issue); it does not use this images API yet. Posting is unavailable in demo mode.
+The app's reply box posts plain typed comments through the comments endpoint (or the reply-back endpoint, which also reassigns the issue). When the page has a drawing, it posts through this images API instead (or reply-back with the same `attachments`), with the drawing as one PNG per screen size it was drawn at. A replayed `reply-back` request with the same `requestId` returns the existing comment and does not reassign the issue. Posting is unavailable in demo mode.
 
 </details>
 

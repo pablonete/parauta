@@ -1209,6 +1209,41 @@ test('reply back can carry the drawing as an image', async () => {
   })
 })
 
+test('replaying a reply back with an image does not assign the issue again', async () => {
+  const store = fakeCommentStore()
+  // Assigned to bob, then to alice, then to me: the previous assignee is alice
+  const timeline = [
+    { event: 'assigned', assignee: { login: 'bob' } },
+    { event: 'unassigned', assignee: { login: 'bob' } },
+    { event: 'assigned', assignee: { login: 'alice' } },
+    { event: 'unassigned', assignee: { login: 'alice' } },
+    { event: 'assigned', assignee: { login: 'me' } },
+  ]
+  const replyBack = replyBackGitHub({ timeline })
+  const fetchImpl = (url, options) =>
+    new URL(url).pathname.endsWith('/comments') ? store.fetchImpl(url, options) : replyBack.fetchImpl(url, options)
+  await withApiServer({ tokenProvider: async () => 't', ...store, fetchImpl }, async (base) => {
+    const send = () =>
+      fetch(`${base}/api/repos/o/r/issues/3/reply-back`, {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: JSON.stringify({
+          requestId: 'request-0003',
+          attachments: [{ contentType: 'image/png', data: pngBase64, alt: 'Drawing' }],
+        }),
+      })
+    assert.equal((await send()).status, 201)
+    const patches = () => replyBack.calls.filter((call) => call === 'PATCH /repos/o/r/issues/3').length
+    assert.equal(patches(), 1)
+    const lookups = replyBack.calls.length
+    const retry = await send()
+    assert.equal(retry.status, 200)
+    assert.equal(patches(), 1)
+    assert.equal(replyBack.calls.length, lookups)
+    assert.equal(store.comments.length, 1)
+  })
+})
+
 test('reply back still reports the comment when reassigning fails', async () => {
   const { fetchImpl } = replyBackGitHub({ assignFails: true })
   await withApiServer({ tokenProvider: async () => 't', fetchImpl }, async (base) => {

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent, type React
 import { Button } from '@primer/react'
 import { exportDrawingPng, type Stroke } from './drawing-export'
 
-type Point = Stroke[number]
+type Point = Stroke['points'][number]
 
 type Mode = 'read' | 'pen' | 'finger'
 
@@ -13,7 +13,7 @@ export default function PageDrawing({
 }: {
   children: ReactNode
   onModeChange?: (mode: Mode) => void
-  onExportChange?: (exportPng: (() => Promise<string>) | null) => void
+  onExportChange?: (exportPng: (() => Promise<string[]>) | null) => void
 }) {
   const [mode, setModeState] = useState<Mode>('read')
   const setMode = (next: Mode) => {
@@ -23,13 +23,12 @@ export default function PageDrawing({
   const [strokes, setStrokes] = useState<Stroke[]>([])
   const activeStroke = useRef<number | null>(null)
   const pageRef = useRef<HTMLDivElement>(null)
-  const layerRef = useRef<SVGSVGElement>(null)
   const strokesRef = useRef<Stroke[]>([])
   useEffect(() => {
     strokesRef.current = strokes
   }, [strokes])
   const exportPng = useCallback(
-    () => exportDrawingPng(pageRef.current!, layerRef.current!, strokesRef.current),
+    () => exportDrawingPng(pageRef.current!, strokesRef.current),
     [],
   )
   const hasStrokes = strokes.length > 0
@@ -54,7 +53,8 @@ export default function PageDrawing({
       activeStroke.current = event.pointerId
       scrollTouches.current.clear()
       const firstPoint = point(event)
-      setStrokes((current) => [...current, [firstPoint]])
+      const { width, height } = event.currentTarget.getBoundingClientRect()
+      setStrokes((current) => [...current, { width: Math.round(width), height: Math.round(height), points: [firstPoint] }])
     } else return
     if (event.isTrusted) event.currentTarget.setPointerCapture(event.pointerId)
   }
@@ -67,7 +67,7 @@ export default function PageDrawing({
     } else if (activeStroke.current === event.pointerId) {
       const next = point(event)
       setStrokes((current) => current.map((stroke, index) =>
-        index === current.length - 1 ? [...stroke, next] : stroke,
+        index === current.length - 1 ? { ...stroke, points: [...stroke.points, next] } : stroke,
       ))
     }
   }
@@ -100,7 +100,6 @@ export default function PageDrawing({
       <div className="drawing-page" ref={pageRef}>
         {children}
         <svg
-          ref={layerRef}
           className={`drawing-layer${mode === 'read' ? ' drawing-layer-read' : ''}`}
           aria-label="Drawing layer"
           viewBox="0 0 1000 1000"
@@ -111,10 +110,10 @@ export default function PageDrawing({
           onPointerCancel={stop}
           onLostPointerCapture={stop}
         >
-          {strokes.map((stroke, index) => (
+          {strokes.map(({ points }, index) => (
             <polyline
               key={index}
-              points={[...stroke, stroke[stroke.length - 1]].map(({ x, y }) => `${x * 1000},${y * 1000}`).join(' ')}
+              points={[...points, points[points.length - 1]].map(({ x, y }) => `${x * 1000},${y * 1000}`).join(' ')}
               fill="none"
               stroke="#cf222e"
               strokeWidth="3"

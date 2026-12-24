@@ -1,7 +1,9 @@
-export type Stroke = { x: number; y: number }[]
+// Points are fractions of the drawing layer, which had this size in pixels.
+export type Stroke = { width: number; height: number; points: { x: number; y: number }[] }
 
 const STROKE_COLOR = '#cf222e'
 const STROKE_WIDTH = 3
+const MAX_IMAGES = 10
 const MAX_SIDE = 8000
 const MAX_PIXELS = 24_000_000
 const MAX_CHARACTERS = 50_000
@@ -44,19 +46,22 @@ function paintText(context: CanvasRenderingContext2D, page: HTMLElement, origin:
   }
 }
 
-// Returns the page text with the strokes on top as a base64 PNG. Strokes are
-// fractions of the drawing layer, so the image has the layer's current size.
-export async function exportDrawingPng(page: HTMLElement, layer: Element, strokes: Stroke[]): Promise<string> {
-  const layerRect = layer.getBoundingClientRect()
-  const { width, height } = layerRect
-  if (width <= 0 || height <= 0) throw new Error('Could not export the drawing.')
+// Lays the page out at `width` in an off-screen copy, so text is where it was
+// when the strokes were drawn even if the screen was rotated or resized since.
+async function renderLayout(page: HTMLElement, width: number, height: number, strokes: Stroke[]): Promise<string> {
+  const host = document.createElement('div')
+  host.style.cssText = `position:absolute;left:-100000px;top:0;visibility:hidden;pointer-events:none;width:${width}px`
+  const copy = page.cloneNode(true) as HTMLElement
+  copy.querySelectorAll('svg, [id]').forEach((element) => element.removeAttribute('id'))
+  host.append(copy)
+  page.parentElement!.append(host)
+  const canvas = document.createElement('canvas')
   const scale = Math.min(
     window.devicePixelRatio || 1,
     2,
     MAX_SIDE / Math.max(width, height),
     Math.sqrt(MAX_PIXELS / (width * height)),
   )
-  const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(width * scale))
   canvas.height = Math.max(1, Math.round(height * scale))
   const context = canvas.getContext('2d')
@@ -64,18 +69,22 @@ export async function exportDrawingPng(page: HTMLElement, layer: Element, stroke
   context.scale(scale, scale)
   context.fillStyle = '#ffffff'
   context.fillRect(0, 0, width, height)
-  paintText(context, page, layerRect)
+  try {
+    paintText(context, copy, copy.getBoundingClientRect())
+  } finally {
+    host.remove()
+  }
   context.strokeStyle = STROKE_COLOR
   context.lineWidth = STROKE_WIDTH
   context.lineCap = 'round'
   context.lineJoin = 'round'
-  for (const stroke of strokes) {
+  for (const { points } of strokes) {
     context.beginPath()
-    stroke.forEach(({ x, y }, index) => {
+    points.forEach(({ x, y }, index) => {
       if (index === 0) context.moveTo(x * width, y * height)
       else context.lineTo(x * width, y * height)
     })
-    if (stroke.length === 1) context.lineTo(stroke[0].x * width + 0.01, stroke[0].y * height)
+    if (points.length === 1) context.lineTo(points[0].x * width + 0.01, points[0].y * height)
     context.stroke()
   }
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
@@ -86,4 +95,25 @@ export async function exportDrawingPng(page: HTMLElement, layer: Element, stroke
     binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000))
   }
   return btoa(binary)
+}
+
+// Returns base64 PNGs of the page text with the strokes on top. Each stroke
+// keeps the layout size it was drawn at, and strokes drawn at different sizes
+// (before and after rotating or resizing) go into separate images, each laid
+// out at its own size, so every mark stays on the text it was drawn on.
+export async function exportDrawingPng(page: HTMLElement, strokes: Stroke[]): Promise<string[]> {
+  const layouts = new Map<string, Stroke[]>()
+  for (const stroke of strokes) {
+    const key = `${stroke.width}x${stroke.height}`
+    layouts.set(key, [...(layouts.get(key) ?? []), stroke])
+  }
+  if (layouts.size > MAX_IMAGES) {
+    throw new Error('The drawing spans too many screen sizes to attach. Undo some strokes or draw again without resizing.')
+  }
+  const images: string[] = []
+  for (const group of layouts.values()) {
+    if (group[0].width <= 0 || group[0].height <= 0) throw new Error('Could not export the drawing.')
+    images.push(await renderLayout(page, group[0].width, group[0].height, group))
+  }
+  return images
 }

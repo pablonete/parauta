@@ -7,7 +7,7 @@ afterEach(cleanup)
 import PageDrawing from './PageDrawing'
 import { exportDrawingPng } from './drawing-export'
 
-vi.mock('./drawing-export', () => ({ exportDrawingPng: vi.fn(async () => 'cG5n') }))
+vi.mock('./drawing-export', () => ({ exportDrawingPng: vi.fn(async () => ['cG5n']) }))
 
 it('draws with a pen while finger gestures scroll, and can undo the stroke', async () => {
   const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
@@ -93,9 +93,33 @@ it('offers the drawing for export only while it has strokes', async () => {
   fireEvent.pointerDown(layer, { pointerId: 1, pointerType: 'pen', clientX: 10, clientY: 10 })
   fireEvent.pointerMove(layer, { pointerId: 1, pointerType: 'pen', clientX: 50, clientY: 50 })
   fireEvent.pointerUp(layer, { pointerId: 1, pointerType: 'pen' })
-  const exportPng = onExportChange.mock.lastCall![0] as () => Promise<string>
-  expect(await exportPng()).toBe('cG5n')
-  expect(vi.mocked(exportDrawingPng).mock.lastCall![2]).toHaveLength(1)
+  const exportPng = onExportChange.mock.lastCall![0] as () => Promise<string[]>
+  expect(await exportPng()).toEqual(['cG5n'])
+  expect(vi.mocked(exportDrawingPng).mock.lastCall![1]).toMatchObject([{ width: 100, height: 100 }])
   await userEvent.click(screen.getByRole('button', { name: 'Undo stroke' }))
   expect(onExportChange).toHaveBeenLastCalledWith(null)
+})
+
+it('remembers the layout size each stroke was drawn at, so rotating does not move marks', async () => {
+  const onExportChange = vi.fn()
+  render(<ThemeProvider><PageDrawing onExportChange={onExportChange}>Page text</PageDrawing></ThemeProvider>)
+  await userEvent.click(screen.getByRole('button', { name: 'Draw with pen' }))
+  const layer = screen.getByLabelText('Drawing layer')
+  const size = (width: number, height: number) =>
+    vi.spyOn(layer, 'getBoundingClientRect').mockReturnValue({
+      left: 0, top: 0, width, height, right: width, bottom: height, x: 0, y: 0, toJSON: () => ({}),
+    })
+  const draw = (id: number) => {
+    fireEvent.pointerDown(layer, { pointerId: id, pointerType: 'pen', clientX: 10, clientY: 10 })
+    fireEvent.pointerUp(layer, { pointerId: id, pointerType: 'pen' })
+  }
+  size(300, 500)
+  draw(1)
+  size(700, 200)
+  draw(2)
+  await (onExportChange.mock.lastCall![0] as () => Promise<string[]>)()
+  expect(vi.mocked(exportDrawingPng).mock.lastCall![1]).toMatchObject([
+    { width: 300, height: 500 },
+    { width: 700, height: 200 },
+  ])
 })

@@ -285,6 +285,11 @@ function PageMeta({ page }: { page: Page }) {
   )
 }
 
+// randomUUID is missing on plain HTTP origins.
+function newRequestId() {
+  return globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
+}
+
 const REPLY_MIN_HEIGHT = 64
 const REPLY_DEFAULT_HEIGHT = 96
 
@@ -307,7 +312,7 @@ function ReplyInput({
   notebookId: string
   pageNumber: number
   textComments: TextCommentDraft[]
-  drawing: { exportPng: () => Promise<string> } | null
+  drawing: { exportPng: () => Promise<string[]> } | null
   onPosted: () => void
   onClearTextComments: () => void
 }) {
@@ -319,8 +324,9 @@ function ReplyInput({
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [replyBackTo, setReplyBackTo] = useState<string | null>(null)
-  // One id per draft, so retrying a failed post never duplicates the comment.
-  const requestId = useRef<string | null>(null)
+  // The same payload keeps its request id, so retrying a failed post never
+  // duplicates the comment; a changed payload gets a new one.
+  const lastRequest = useRef<{ fingerprint: string; id: string } | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const menuOpenRef = useRef(false)
   useEffect(() => {
@@ -439,14 +445,25 @@ function ReplyInput({
       const token = readStoredToken()
       const commentBlocks = textComments.map(({ selectedText, body }) => `${quoteText(selectedText)}\n\n${body}`)
       const replyBody = [text.trim(), ...commentBlocks].filter(Boolean).join('\n\n')
-      requestId.current ??= crypto.randomUUID()
-      const payload = drawing
-        ? {
-            body: replyBody,
-            requestId: requestId.current,
-            attachments: [{ contentType: 'image/png', data: await drawing.exportPng(), alt: 'Drawing' }],
-          }
-        : { body: replyBody }
+      let payload: { body: string; requestId?: string; attachments?: { contentType: string; data: string; alt: string }[] } = {
+        body: replyBody,
+      }
+      if (drawing) {
+        const images = await drawing.exportPng()
+        const fingerprint = JSON.stringify([replyBody, images])
+        if (lastRequest.current?.fingerprint !== fingerprint) {
+          lastRequest.current = { fingerprint, id: newRequestId() }
+        }
+        payload = {
+          body: replyBody,
+          requestId: lastRequest.current.id,
+          attachments: images.map((data, index) => ({
+            contentType: 'image/png',
+            data,
+            alt: images.length > 1 ? `Drawing ${index + 1}` : 'Drawing',
+          })),
+        }
+      }
       const response = await fetch(
         `/api/repos/${notebookId}/issues/${pageNumber}/${replyBack ? 'reply-back' : drawing ? 'comments/images' : 'comments'}`,
         {
@@ -465,7 +482,7 @@ function ReplyInput({
           ? `Your reply was posted, but the issue could not be assigned back to ${result.assignee ?? replyBackTo}. Assign it manually; do not post the reply again.`
           : null,
       )
-      requestId.current = null
+      lastRequest.current = null
       setText('')
       onClearTextComments()
       setPreviewOpen(false)
@@ -644,10 +661,10 @@ function PageView({
   const [textComments, setTextComments] = useState<TextCommentDraft[]>([])
   const [selection, setSelection] = useState<{ text: string; left: number; top: number } | null>(null)
   const [drawingPage, setDrawingPage] = useState<string | number | null>(null)
-  const [drawingExport, setDrawingExport] = useState<{ exportPng: () => Promise<string> } | null>(null)
+  const [drawingExport, setDrawingExport] = useState<{ exportPng: () => Promise<string[]> } | null>(null)
   const [drawingVersion, setDrawingVersion] = useState(0)
   const handleExportChange = useCallback(
-    (exportPng: (() => Promise<string>) | null) => setDrawingExport(exportPng ? { exportPng } : null),
+    (exportPng: (() => Promise<string[]>) | null) => setDrawingExport(exportPng ? { exportPng } : null),
     [],
   )
   const drawing = drawingPage === (selectedCommentId ?? 'description')
