@@ -268,10 +268,16 @@ export function createGitHubClient({
       }
       return null
     },
+    // GitHub answers 200 with the old assignees when the token can't assign,
+    // so the result is checked.
     async assignIssue(owner, repo, number, login) {
-      await requestJson('PATCH', `${repoPath(owner, repo)}/issues/${number}`, {
+      const issue = await requestJson('PATCH', `${repoPath(owner, repo)}/issues/${number}`, {
         assignees: [login],
       })
+      const assigned = (issue.assignees ?? []).some(
+        (user) => String(user.login).toLowerCase() === login.toLowerCase(),
+      )
+      if (!assigned) throw new GitHubApiError(403, 'The issue could not be assigned')
     },
     async createComment(owner, repo, number, body) {
       return toComment(

@@ -301,6 +301,10 @@ function ReplyInput({
   const [notice, setNotice] = useState<string | null>(null)
   const [replyBackTo, setReplyBackTo] = useState<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
+  const menuOpenRef = useRef(false)
+  useEffect(() => {
+    menuOpenRef.current = menuOpen
+  }, [menuOpen])
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const cancelPreviewRef = useRef<HTMLButtonElement>(null)
   const previewDialogRef = useRef<HTMLElement>(null)
@@ -368,6 +372,10 @@ function ReplyInput({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         if (posting) return
+        if (menuOpenRef.current) {
+          setMenuOpen(false)
+          return
+        }
         setPreviewOpen(false)
         inputRef.current?.focus()
         return
@@ -420,10 +428,10 @@ function ReplyInput({
         },
       )
       if (!response.ok) throw new Error(await errorMessage(response))
-      const result = replyBack ? ((await response.json()) as { assigned?: boolean }) : null
+      const result = replyBack ? ((await response.json()) as { assigned?: boolean; assignee?: string }) : null
       setNotice(
         result && result.assigned === false
-          ? `Your reply was posted, but the issue could not be assigned back to ${replyBackTo}. Assign it manually; do not post the reply again.`
+          ? `Your reply was posted, but the issue could not be assigned back to ${result.assignee ?? replyBackTo}. Assign it manually; do not post the reply again.`
           : null,
       )
       setText('')
@@ -465,6 +473,7 @@ function ReplyInput({
         disabled={!text.trim() || posting}
         onClick={() => {
           setError(null)
+          setMenuOpen(false)
           setPreviewOpen(true)
         }}
       >
@@ -472,7 +481,10 @@ function ReplyInput({
       </Button>
       {notice && (
         <p role="alert" className="reply-notice">
-          {notice}
+          <span>{notice}</span>
+          <button type="button" aria-label="Dismiss" onClick={() => setNotice(null)}>
+            ×
+          </button>
         </p>
       )}
       {previewOpen && (
@@ -492,6 +504,7 @@ function ReplyInput({
               <Button
                 ref={cancelPreviewRef}
                 onClick={() => {
+                  setMenuOpen(false)
                   setPreviewOpen(false)
                   inputRef.current?.focus()
                 }}

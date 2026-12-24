@@ -1160,7 +1160,8 @@ function replyBackGitHub({ assignFails = false, timeline } = {}) {
     }
     if (pathname === '/repos/o/r/issues/3' && options.method === 'PATCH') {
       calls.push(options.body)
-      return assignFails ? json({}, 500) : json({ number: 3 })
+      if (assignFails === 'ignored') return json({ number: 3, assignees: [{ login: 'me' }] })
+      return assignFails ? json({}, 500) : json({ number: 3, assignees: [{ login: 'Alice' }] })
     }
     if (pathname === '/repos/o/r/issues/3/comments') return json({ id: 9, body: 'hi' }, 201)
     return json({}, 404)
@@ -1200,6 +1201,21 @@ test('reply back still reports the comment when reassigning fails', async () => 
     const result = await response.json()
     assert.equal(result.assigned, false)
     assert.equal(result.comment.id, 9)
+  })
+})
+
+test('reply back reports not assigned when GitHub silently ignores the assignment', async () => {
+  const { fetchImpl } = replyBackGitHub({ assignFails: 'ignored' })
+  await withApiServer({ tokenProvider: async () => 't', fetchImpl }, async (base) => {
+    const response = await fetch(`${base}/api/repos/o/r/issues/3/reply-back`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ body: 'hi' }),
+    })
+    assert.equal(response.status, 201)
+    const result = await response.json()
+    assert.equal(result.assigned, false)
+    assert.equal(result.assignee, 'alice')
   })
 })
 

@@ -382,6 +382,16 @@ describe('App', () => {
       expect(posted).toEqual(['/api/repos/demo/a/issues/2/comments'])
     })
 
+    it('closes the menu on Escape before the preview', async () => {
+      stubReplyBack({ assignee: 'alice' })
+      const preview = await openPreview()
+      await userEvent.click(await within(preview).findByRole('button', { name: 'Choose how to reply' }))
+      expect(within(preview).getByRole('menu')).toBeInTheDocument()
+      await userEvent.keyboard('{Escape}')
+      expect(within(preview).queryByRole('menu')).not.toBeInTheDocument()
+      expect(screen.getByRole('dialog', { name: 'Preview reply' })).toBeInTheDocument()
+    })
+
     it('says the reply was posted when reassigning fails', async () => {
       const posted = stubReplyBack({ assignee: 'alice' }, false)
       const preview = await openPreview()
@@ -391,6 +401,8 @@ describe('App', () => {
       )
       expect(posted).toHaveLength(1)
       expect(screen.getByRole('textbox', { name: 'Reply' })).toHaveValue('')
+      await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     })
   })
 

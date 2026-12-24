@@ -269,3 +269,28 @@ test('replying back posts the comment and hands the issue back', async ({ page }
   await expect(preview).toHaveCount(0)
   expect(calls).toEqual(['reply-back'])
 })
+
+test('the preview actions and menu stay on screen with a long reply', async ({ page }) => {
+  await page.route('**/api/repos/demo/garden-journal/issues/*/reply-back', (route) =>
+    route.fulfill({ json: { assignee: 'alice' } }),
+  )
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+  await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
+  await page.getByRole('textbox', { name: 'Reply' }).fill(Array.from({ length: 60 }, (_, i) => `Line ${i}`).join('\n'))
+  await page.getByRole('button', { name: 'Preview reply' }).click()
+  const preview = page.getByRole('dialog', { name: 'Preview reply' })
+  const viewport = page.viewportSize()!
+  const within = async (locator: ReturnType<typeof preview.locator>) => {
+    const box = (await locator.boundingBox())!
+    expect(box.y).toBeGreaterThanOrEqual(0)
+    expect(box.y + box.height).toBeLessThanOrEqual(viewport.height)
+  }
+  await within(preview.getByRole('button', { name: 'Cancel' }))
+  await within(preview.getByRole('button', { name: 'Reply back' }))
+  await preview.getByRole('button', { name: 'Choose how to reply' }).click()
+  await within(preview.getByRole('menuitem', { name: 'Reply', exact: true }))
+  await page.keyboard.press('Escape')
+  await expect(preview.getByRole('menu')).toHaveCount(0)
+  await expect(preview).toBeVisible()
+})
