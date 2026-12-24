@@ -1,5 +1,13 @@
 // Points are fractions of the drawing layer, which had this size in pixels.
 export type Stroke = { width: number; height: number; points: { x: number; y: number }[] }
+export type NumberedComment = {
+  number: number
+  text: string
+  x: number
+  y: number
+  width: number
+  height: number
+}
 
 const STROKE_COLOR = '#cf222e'
 const STROKE_WIDTH = 3
@@ -48,7 +56,13 @@ function paintText(context: CanvasRenderingContext2D, page: HTMLElement, origin:
 
 // Lays the page out at `width` in an off-screen copy, so text is where it was
 // when the strokes were drawn even if the screen was rotated or resized since.
-async function renderLayout(page: HTMLElement, width: number, height: number, strokes: Stroke[]): Promise<string> {
+async function renderLayout(
+  page: HTMLElement,
+  width: number,
+  height: number,
+  strokes: Stroke[],
+  comments: NumberedComment[],
+): Promise<string> {
   const host = document.createElement('div')
   host.style.cssText = `position:absolute;left:-100000px;top:0;visibility:hidden;pointer-events:none;width:${width}px`
   const copy = page.cloneNode(true) as HTMLElement
@@ -87,6 +101,19 @@ async function renderLayout(page: HTMLElement, width: number, height: number, st
     if (points.length === 1) context.lineTo(points[0].x * width + 0.01, points[0].y * height)
     context.stroke()
   }
+  context.textAlign = 'center'
+  context.textBaseline = 'middle'
+  context.font = 'bold 14px sans-serif'
+  for (const comment of comments) {
+    const x = comment.x * width
+    const y = comment.y * height
+    context.beginPath()
+    context.fillStyle = '#cf222e'
+    context.arc(x, y, 14, 0, Math.PI * 2)
+    context.fill()
+    context.fillStyle = '#ffffff'
+    context.fillText(String(comment.number), x, y)
+  }
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
   if (!blob) throw new Error('Could not export the drawing.')
   const bytes = new Uint8Array(await blob.arrayBuffer())
@@ -101,19 +128,31 @@ async function renderLayout(page: HTMLElement, width: number, height: number, st
 // keeps the layout size it was drawn at, and strokes drawn at different sizes
 // (before and after rotating or resizing) go into separate images, each laid
 // out at its own size, so every mark stays on the text it was drawn on.
-export async function exportDrawingPng(page: HTMLElement, strokes: Stroke[]): Promise<string[]> {
-  const layouts = new Map<string, Stroke[]>()
+export async function exportDrawingPng(
+  page: HTMLElement,
+  strokes: Stroke[],
+  comments: NumberedComment[] = [],
+): Promise<string[]> {
+  const layouts = new Map<string, { strokes: Stroke[]; comments: NumberedComment[]; width: number; height: number }>()
   for (const stroke of strokes) {
     const key = `${stroke.width}x${stroke.height}`
-    layouts.set(key, [...(layouts.get(key) ?? []), stroke])
+    const layout = layouts.get(key) ?? { strokes: [], comments: [], width: stroke.width, height: stroke.height }
+    layout.strokes.push(stroke)
+    layouts.set(key, layout)
+  }
+  for (const comment of comments) {
+    const key = `${comment.width}x${comment.height}`
+    const layout = layouts.get(key) ?? { strokes: [], comments: [], width: comment.width, height: comment.height }
+    layout.comments.push(comment)
+    layouts.set(key, layout)
   }
   if (layouts.size > MAX_IMAGES) {
     throw new Error('The drawing spans too many screen sizes to attach. Undo some strokes or draw again without resizing.')
   }
   const images: string[] = []
-  for (const group of layouts.values()) {
-    if (group[0].width <= 0 || group[0].height <= 0) throw new Error('Could not export the drawing.')
-    images.push(await renderLayout(page, group[0].width, group[0].height, group))
+  for (const layout of layouts.values()) {
+    if (layout.width <= 0 || layout.height <= 0) throw new Error('Could not export the drawing.')
+    images.push(await renderLayout(page, layout.width, layout.height, layout.strokes, layout.comments))
   }
   return images
 }

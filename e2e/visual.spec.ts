@@ -39,6 +39,11 @@ test('drawing on a page', async ({ page }) => {
   await page.mouse.move(box.x + 100, box.y + 60, { steps: 4 })
   await page.mouse.up()
   await expect(layer.locator('polyline')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Add numbered comment' }).click()
+  const updatedBox = (await layer.boundingBox())!
+  await page.mouse.click(updatedBox.x + updatedBox.width / 2, updatedBox.y + updatedBox.height * 0.1)
+  await page.getByRole('textbox', { name: 'Comment 1' }).fill('Review this point.')
+  await page.getByRole('button', { name: 'Add comment' }).click()
   await expect(page).toHaveScreenshot('drawing-page.png')
 })
 

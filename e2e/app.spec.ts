@@ -242,12 +242,28 @@ test('attaches the drawing to the reply as PNGs laid out at the size each stroke
   await page.setViewportSize({ width: Math.max(320, Math.round(viewport.width * 0.7)), height: viewport.height })
   const second = await strokeAndMeasure(22)
   expect(second.width).not.toBe(first.width)
+  await page.getByRole('button', { name: 'Add numbered comment' }).click()
+  await layer.evaluate((element) => {
+    const rect = element.getBoundingClientRect()
+    window.scrollTo(0, window.scrollY + rect.top + rect.height * 0.1 - 100)
+  })
+  const layerBox = (await layer.boundingBox())!
+  await page.mouse.click(layerBox.x + layerBox.width / 2, layerBox.y + layerBox.height * 0.1)
+  await page.getByRole('textbox', { name: 'Comment 1' }).fill('Check this detail.')
+  await page.getByRole('button', { name: 'Add comment' }).click()
+  await expect(page.getByRole('list', { name: 'Numbered drawing comments' })).toContainText(
+    '(50% from left, 10% from top) Check this detail.',
+  )
   await expect(page.getByText('Feedback in this reply: 1 drawing')).toBeVisible()
   await page.getByRole('button', { name: 'Preview reply' }).click()
   const preview = page.getByRole('dialog', { name: 'Preview reply' })
   await expect(preview.getByRole('heading', { name: 'Drawing' })).toBeVisible()
+  await expect(preview.getByText('1. (50% from left, 10% from top) Check this detail.')).toBeVisible()
   await preview.getByRole('button', { name: 'Post reply' }).click()
   await expect.poll(() => posted?.attachments.length).toBe(2)
+  expect(posted?.body).toContain(
+    'Numbered drawing comments:\n1. (50% from left, 10% from top) Check this detail.',
+  )
   const images = await page.evaluate(async (attachments) => Promise.all(attachments.map(async ({ data }) => {
     const image = new Image()
     await new Promise((resolve) => { image.onload = resolve; image.src = `data:image/png;base64,${data}` })
@@ -273,6 +289,7 @@ test('attaches the drawing to the reply as PNGs laid out at the size each stroke
     expect(image.red).toBeGreaterThan(0)
     expect(image.dark).toBeGreaterThan(0)
   })
+  expect(images[1].red).toBeGreaterThan(images[0].red)
   await expect(page.getByLabel('Drawing layer').locator('polyline')).toHaveCount(0)
 })
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { Button, Heading, Text } from '@primer/react'
 import PageDrawing from './PageDrawing'
+import type { NumberedComment } from './drawing-export'
 import {
   parseRepositoryReference,
   readAdded,
@@ -312,7 +313,7 @@ function ReplyInput({
   notebookId: string
   pageNumber: number
   textComments: TextCommentDraft[]
-  drawing: { exportPng: () => Promise<string[]> } | null
+  drawing: { exportPng: () => Promise<string[]>; comments: (NumberedComment & { text: string })[] } | null
   onPosted: () => void
   onClearTextComments: () => void
 }) {
@@ -444,7 +445,12 @@ function ReplyInput({
     try {
       const token = readStoredToken()
       const commentBlocks = textComments.map(({ selectedText, body }) => `${quoteText(selectedText)}\n\n${body}`)
-      const replyBody = [text.trim(), ...commentBlocks].filter(Boolean).join('\n\n')
+      const drawingCommentBlock = drawing?.comments.length
+        ? `Numbered drawing comments:\n${drawing.comments.map(({ number, text: body, x, y }) =>
+          `${number}. (${Math.round(x * 100)}% from left, ${Math.round(y * 100)}% from top) ${body}`,
+        ).join('\n')}`
+        : ''
+      const replyBody = [text.trim(), ...commentBlocks, drawingCommentBlock].filter(Boolean).join('\n\n')
       let payload: { body: string; requestId?: string; attachments?: { contentType: string; data: string; alt: string }[] } = {
         body: replyBody,
       }
@@ -574,6 +580,11 @@ function ReplyInput({
               <section className="reply-text-comment">
                 <h3>Drawing</h3>
                 <p>The drawing is attached as an image over the page text.</p>
+                {drawing.comments.map(({ number, text: body, x, y }) => (
+                  <p key={number}>
+                    <strong>{number}.</strong> ({Math.round(x * 100)}% from left, {Math.round(y * 100)}% from top) {body}
+                  </p>
+                ))}
               </section>
             )}
             </div>
@@ -661,10 +672,14 @@ function PageView({
   const [textComments, setTextComments] = useState<TextCommentDraft[]>([])
   const [selection, setSelection] = useState<{ text: string; left: number; top: number } | null>(null)
   const [drawingPage, setDrawingPage] = useState<string | number | null>(null)
-  const [drawingExport, setDrawingExport] = useState<{ exportPng: () => Promise<string[]> } | null>(null)
+  const [drawingExport, setDrawingExport] = useState<{
+    exportPng: () => Promise<string[]>
+    comments: (NumberedComment & { text: string })[]
+  } | null>(null)
   const [drawingVersion, setDrawingVersion] = useState(0)
-  const handleExportChange = useCallback(
-    (exportPng: (() => Promise<string[]>) | null) => setDrawingExport(exportPng ? { exportPng } : null),
+  const handleDrawingChange = useCallback(
+    (drawing: { exportPng: () => Promise<string[]>; comments: (NumberedComment & { text: string })[] } | null) =>
+      setDrawingExport(drawing),
     [],
   )
   const drawing = drawingPage === (selectedCommentId ?? 'description')
@@ -974,7 +989,7 @@ function PageView({
           </>
         )}
       </header>
-      <PageDrawing key={`${selectedCommentId ?? 'description'}:${drawingVersion}`} onExportChange={handleExportChange} onModeChange={(mode) => setDrawingPage(mode === 'read' ? null : (selectedCommentId ?? 'description'))}>
+      <PageDrawing key={`${selectedCommentId ?? 'description'}:${drawingVersion}`} onDrawingChange={handleDrawingChange} onModeChange={(mode) => setDrawingPage(mode === 'read' ? null : (selectedCommentId ?? 'description'))}>
         <div ref={pageBodyRef} className="page-body">
           {selectedComment ? (
             <>

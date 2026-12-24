@@ -1,19 +1,23 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type PointerEvent, type ReactNode } from 'react'
 import { Button } from '@primer/react'
-import { exportDrawingPng, type Stroke } from './drawing-export'
+import { exportDrawingPng, type NumberedComment, type Stroke } from './drawing-export'
 
 type Point = Stroke['points'][number]
 
-type Mode = 'read' | 'pen' | 'finger'
+type Mode = 'read' | 'pen' | 'finger' | 'comment'
+type PageCommentMarker = NumberedComment & { text: string }
 
 export default function PageDrawing({
   children,
   onModeChange,
-  onExportChange,
+  onDrawingChange,
 }: {
   children: ReactNode
   onModeChange?: (mode: Mode) => void
-  onExportChange?: (exportPng: (() => Promise<string[]>) | null) => void
+  onDrawingChange?: (drawing: {
+    exportPng: () => Promise<string[]>
+    comments: PageCommentMarker[]
+  } | null) => void
 }) {
   const [mode, setModeState] = useState<Mode>('read')
   const setMode = (next: Mode) => {
@@ -21,21 +25,28 @@ export default function PageDrawing({
     onModeChange?.(next)
   }
   const [strokes, setStrokes] = useState<Stroke[]>([])
+  const [comments, setComments] = useState<PageCommentMarker[]>([])
+  const [pendingComment, setPendingComment] = useState<Point | null>(null)
+  const [commentText, setCommentText] = useState('')
   const activeStroke = useRef<number | null>(null)
   const pageRef = useRef<HTMLDivElement>(null)
   const strokesRef = useRef<Stroke[]>([])
+  const commentsRef = useRef<PageCommentMarker[]>([])
   useEffect(() => {
     strokesRef.current = strokes
   }, [strokes])
+  useEffect(() => {
+    commentsRef.current = comments
+  }, [comments])
   const exportPng = useCallback(
-    () => exportDrawingPng(pageRef.current!, strokesRef.current),
+    () => exportDrawingPng(pageRef.current!, strokesRef.current, commentsRef.current),
     [],
   )
-  const hasStrokes = strokes.length > 0
+  const hasDrawing = strokes.length > 0 || comments.length > 0
   useEffect(() => {
-    onExportChange?.(hasStrokes ? exportPng : null)
-    return () => onExportChange?.(null)
-  }, [hasStrokes, exportPng, onExportChange])
+    onDrawingChange?.(hasDrawing ? { exportPng, comments } : null)
+    return () => onDrawingChange?.(null)
+  }, [hasDrawing, exportPng, onDrawingChange, comments])
   const scrollTouches = useRef(new Map<number, number>())
 
   const point = (event: PointerEvent<SVGSVGElement>): Point => {
@@ -46,6 +57,12 @@ export default function PageDrawing({
     }
   }
   const start = (event: PointerEvent<SVGSVGElement>) => {
+    if (mode === 'comment') {
+      if (event.pointerType === 'touch' && pendingComment) return
+      setPendingComment(point(event))
+      setCommentText('')
+      return
+    }
     if (event.pointerType === 'touch' && mode === 'pen') {
       if (activeStroke.current !== null) return
       scrollTouches.current.set(event.pointerId, event.clientY)
@@ -75,6 +92,21 @@ export default function PageDrawing({
     scrollTouches.current.delete(event.pointerId)
     if (activeStroke.current === event.pointerId) activeStroke.current = null
   }
+  const addComment = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const text = commentText.trim()
+    if (!pendingComment || !text) return
+    const { width, height } = pageRef.current!.getBoundingClientRect()
+    setComments((current) => [...current, {
+      number: current.length + 1,
+      text,
+      ...pendingComment,
+      width: Math.round(width),
+      height: Math.round(height),
+    }])
+    setPendingComment(null)
+    setCommentText('')
+  }
 
   return (
     <>
@@ -82,6 +114,7 @@ export default function PageDrawing({
         <Button aria-pressed={mode === 'read'} onClick={() => setMode('read')}>Read</Button>
         <Button aria-pressed={mode === 'pen'} onClick={() => setMode('pen')}>Draw with pen</Button>
         <Button aria-pressed={mode === 'finger'} onClick={() => setMode('finger')}>Draw with finger</Button>
+        <Button aria-pressed={mode === 'comment'} onClick={() => setMode('comment')}>Add numbered comment</Button>
         <Button
           disabled={strokes.length === 0}
           onClick={() => {
@@ -92,15 +125,15 @@ export default function PageDrawing({
           Undo stroke
         </Button>
       </div>
-      {(mode !== 'read' || strokes.length > 0) && (
+      {(mode !== 'read' || hasDrawing) && (
         <p className="drawing-notice">
-          Drawings are temporary: leaving this page or changing history discards them. They are attached to your reply as an image.
+          Drawings and numbered comments are temporary: leaving this page or changing history discards them. Drawings are attached as an image and numbered comments are included in the image and reply.
         </p>
       )}
       <div className="drawing-page" ref={pageRef}>
         {children}
         <svg
-          className={`drawing-layer${mode === 'read' ? ' drawing-layer-read' : ''}`}
+          className={`drawing-layer${mode === 'read' || pendingComment ? ' drawing-layer-read' : ''}`}
           aria-label="Drawing layer"
           viewBox="0 0 1000 1000"
           preserveAspectRatio="none"
@@ -123,7 +156,46 @@ export default function PageDrawing({
             />
           ))}
         </svg>
+        {comments.map(({ number, x, y }) => (
+          <span
+            key={number}
+            className="drawing-marker"
+            style={{ left: `${x * 100}%`, top: `${y * 100}%` }}
+            role="img"
+            aria-label={`Comment ${number}`}
+          >
+            {number}
+          </span>
+        ))}
+        {pendingComment && (
+          <form
+            className="drawing-comment-editor"
+            style={{ left: `${pendingComment.x * 100}%`, top: `${pendingComment.y * 100}%` }}
+            onSubmit={addComment}
+          >
+            <label htmlFor="drawing-comment-text">Comment {comments.length + 1}</label>
+            <textarea
+              id="drawing-comment-text"
+              autoFocus
+              value={commentText}
+              onChange={(event) => setCommentText(event.target.value)}
+            />
+            <div className="drawing-comment-actions">
+              <Button type="button" onClick={() => setPendingComment(null)}>Cancel</Button>
+              <Button type="submit" variant="primary" disabled={!commentText.trim()}>Add comment</Button>
+            </div>
+          </form>
+        )}
       </div>
+      {comments.length > 0 && (
+        <ol className="drawing-comment-list" aria-label="Numbered drawing comments">
+          {comments.map(({ number, text, x, y }) => (
+            <li key={number}>
+              ({Math.round(x * 100)}% from left, {Math.round(y * 100)}% from top) {text}
+            </li>
+          ))}
+        </ol>
+      )}
     </>
   )
 }

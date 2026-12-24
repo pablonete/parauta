@@ -447,6 +447,58 @@ body {
   pointer-events: none;
 }
 
+.drawing-marker {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: #cf222e;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.drawing-comment-editor {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(320px, calc(100vw - 24px));
+  box-sizing: border-box;
+  transform: translate(-50%, 12px);
+  padding: 12px;
+  border: 1px solid #d0d7de;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 4px 16px #1f232833;
+}
+
+.drawing-comment-editor textarea {
+  min-height: 72px;
+  resize: vertical;
+}
+
+.drawing-comment-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.drawing-comment-actions button {
+  min-height: 44px;
+}
+
+.drawing-comment-list {
+  padding-left: 24px;
+}
+
 .text-comment-anchor {
   position: fixed;
   z-index: 30;
