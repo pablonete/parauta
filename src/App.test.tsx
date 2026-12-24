@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ThemeProvider } from '@primer/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -255,6 +255,64 @@ describe('App', () => {
     await userEvent.click(screen.getByRole('button', { name: '← Pages' }))
     await userEvent.click(screen.getByRole('button', { name: '← Notebooks' }))
     expect(await screen.findByRole('heading', { name: 'Notebooks' })).toBeInTheDocument()
+  })
+
+  it('adds a comment on selected page text to the reply without quoting it', async () => {
+    const jsonHeaders = new Headers({ 'content-type': 'application/json' })
+    const posted: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
+      if (options?.method === 'POST') {
+        posted.push((JSON.parse(String(options.body)) as { body: string }).body)
+        return { ok: true, status: 201, headers: jsonHeaders, json: async () => ({}) }
+      }
+      const data: Record<string, unknown> = {
+        '/api/notebooks': [{ id: 'demo/a', name: 'Alpha', description: null, issueCount: 1 }],
+        '/api/notebooks/demo/a/issues': [
+          { number: 2, title: 'Newer', state: 'open', body: 'Selected page text.', labels: [], assignee: null, updatedAt: '2026-02-01T00:00:00Z' },
+        ],
+        '/api/notebooks/demo/a/issues/2/comments': [],
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: jsonHeaders,
+        json: async () => data[url] ?? { assignee: null },
+      }
+    }))
+    renderApp()
+    await userEvent.click(await screen.findByRole('button', { name: 'Alpha' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Newer' }))
+
+    const pageBody = screen.getByText('Selected page text.').closest('.page-body')
+    expect(pageBody).not.toBeNull()
+    const range = document.createRange()
+    range.selectNodeContents(pageBody!.firstChild!)
+    Range.prototype.getBoundingClientRect = () =>
+      ({ left: 12, right: 100, top: 20, bottom: 40 }) as DOMRect
+    const selection = window.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+    await act(async () => { document.dispatchEvent(new Event('selectionchange')) })
+
+    await userEvent.click(screen.getByRole('button', { name: 'Comment on selected text' }))
+    const popup = screen.getByRole('dialog', { name: 'Comment on selected text' })
+    expect(within(popup).getByText('Selected page text.')).toBeInTheDocument()
+    await userEvent.type(within(popup).getByRole('textbox', { name: 'Comment' }), 'Clarify this sentence.')
+    await userEvent.click(within(popup).getByRole('button', { name: 'Add comment' }))
+
+    expect(screen.getByText('Feedback in this reply: 1 text comment')).toBeInTheDocument()
+    await userEvent.type(screen.getByRole('textbox', { name: 'Reply' }), 'General reply.')
+    expect(screen.getByText('Feedback in this reply: 2 text comments')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Preview reply' }))
+    const preview = screen.getByRole('dialog', { name: 'Preview reply' })
+    expect(within(preview).getByText('General reply.')).toBeInTheDocument()
+    expect(within(preview).getByRole('heading', { name: 'Text comment' })).toBeInTheDocument()
+    expect(within(preview).getByText('Clarify this sentence.')).toBeInTheDocument()
+    expect(within(preview).queryByText('Selected page text.')).not.toBeInTheDocument()
+    await userEvent.click(within(preview).getByRole('button', { name: 'Post reply' }))
+    await waitFor(() =>
+      expect(posted).toEqual(['General reply.\n\n**Text comment:**\n\nClarify this sentence.']),
+    )
   })
 
   it('previews a reply before posting it as an issue comment', async () => {

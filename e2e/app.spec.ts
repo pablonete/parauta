@@ -1,4 +1,18 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
+
+// Selects like a user: a real mouse drag ending below the text on desktop-style
+// viewports, and the browser's own selection (as touch handles do) on touch phones.
+async function selectPageText(page: Page) {
+  const box = (await page.locator('.page-body').boundingBox())!
+  await page.mouse.move(box.x + 1, box.y + 4)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width - 1, box.y + box.height + 12, { steps: 8 })
+  await page.mouse.up()
+  if (await page.evaluate(() => window.getSelection()!.toString().trim())) return
+  await page.locator('.page-body').evaluate((element) => {
+    window.getSelection()!.selectAllChildren(element)
+  })
+}
 
 test('lists the notebooks on the home page', async ({ page }) => {
   await page.goto('/')
@@ -97,6 +111,115 @@ test('opens a page and switches issue and repository from the header', async ({ 
     () => document.documentElement.scrollWidth > window.innerWidth,
   )
   expect(overflow).toBe(false)
+})
+
+test('comments on selected page text and adds the comment to the reply', async ({ page }) => {
+  let postedBody: { body: string } | undefined
+  await page.route('**/api/repos/demo/garden-journal/issues/*/comments', async (route) => {
+    if (route.request().method() === 'POST') {
+      postedBody = route.request().postDataJSON() as { body: string }
+      await route.fulfill({ status: 201, json: { comment: { id: 8 } } })
+      return
+    }
+    await route.continue()
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+  await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
+
+  await selectPageText(page)
+  const selectedText = await page.evaluate(() => window.getSelection()!.toString().trim())
+  expect(selectedText).toContain('Move the seedlings')
+  const commentButton = page.getByRole('button', { name: 'Comment on selected text' })
+  await expect(commentButton).toBeVisible()
+  const buttonBox = await commentButton.boundingBox()
+  expect(buttonBox!.height).toBeGreaterThanOrEqual(44)
+  const viewport = page.viewportSize()!
+  expect(buttonBox!.x).toBeGreaterThanOrEqual(0)
+  expect(buttonBox!.x + buttonBox!.width).toBeLessThanOrEqual(viewport.width)
+  await commentButton.click()
+
+  const popup = page.getByRole('dialog', { name: 'Comment on selected text' })
+  await expect(popup.getByText(selectedText)).toBeVisible()
+  await popup.getByRole('textbox', { name: 'Comment' }).fill('Please clarify this.')
+  await popup.getByRole('button', { name: 'Add comment' }).click()
+  await expect(page.getByText('Feedback in this reply: 1 text comment')).toBeVisible()
+  await page.getByRole('button', { name: 'Preview reply' }).click()
+  const preview = page.getByRole('dialog', { name: 'Preview reply' })
+  await expect(preview.getByRole('heading', { name: 'Text comment' })).toBeVisible()
+  await expect(preview.getByText(selectedText)).toHaveCount(0)
+  await preview.getByRole('button', { name: 'Post reply' }).click()
+  await expect.poll(() => postedBody).toEqual({ body: '**Text comment:**\n\nPlease clarify this.' })
+})
+
+test('shows the comment button when a drag ends over the reply dock', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+  await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
+  const box = (await page.locator('.page-body').boundingBox())!
+  const dock = (await page.locator('.reply-dock').boundingBox())!
+  await page.mouse.move(box.x + 1, box.y + 4)
+  await page.mouse.down()
+  await page.mouse.move(dock.x + dock.width / 2, dock.y + 10, { steps: 8 })
+  await page.mouse.up()
+  const dragEndedInDock = await page.evaluate(() => {
+    const selection = window.getSelection()!
+    return (
+      selection.toString().trim() !== '' &&
+      !document.querySelector('.page-body')!.contains(selection.focusNode)
+    )
+  })
+  if (!dragEndedInDock) {
+    // Some browsers stop the drag at the text; force the end over the dock.
+    await page.evaluate(() => {
+      const body = document.querySelector('.page-body')!
+      const dockNode = document.querySelector('.reply-dock')!
+      window.getSelection()!.setBaseAndExtent(body, 0, dockNode, 0)
+    })
+  }
+  await expect(page.getByRole('button', { name: 'Comment on selected text' })).toBeVisible()
+  await page.getByRole('button', { name: 'Comment on selected text' }).click()
+  await expect(
+    page.getByRole('dialog', { name: 'Comment on selected text' }).getByText(/Move the seedlings/),
+  ).toBeVisible()
+})
+
+test('shows the comment button after triple-clicking the last paragraph', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+  await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
+  const box = (await page.locator('.page-body').boundingBox())!
+  await page.mouse.click(box.x + 8, box.y + 8, { clickCount: 3 })
+  // A triple click on the last paragraph extends the selection to the next block, which can be outside the page text.
+  await page.evaluate(() => {
+    const body = document.querySelector('.page-body')!
+    const dockNode = document.querySelector('.reply-dock')!
+    window.getSelection()!.setBaseAndExtent(body.firstChild!, 0, dockNode, 0)
+  })
+  await expect(page.getByRole('button', { name: 'Comment on selected text' })).toBeVisible()
+})
+
+test('keeps Cancel and Post reachable when the reply has many long comments', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+  await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
+  for (let i = 0; i < 6; i++) {
+    await selectPageText(page)
+    await page.getByRole('button', { name: 'Comment on selected text' }).click()
+    await page.getByRole('textbox', { name: 'Comment' }).fill(`Comment ${i + 1}: ${'long '.repeat(40)}`)
+    await page.getByRole('button', { name: 'Add comment' }).click()
+  }
+  await page.getByRole('textbox', { name: 'Reply' }).fill('x'.repeat(1500))
+  await page.getByRole('button', { name: 'Preview reply' }).click()
+  const preview = page.getByRole('dialog', { name: 'Preview reply' })
+  for (const name of ['Cancel', 'Post reply']) {
+    const box = (await preview.getByRole('button', { name }).first().boundingBox())!
+    const viewport = page.viewportSize()!
+    expect(box.y).toBeGreaterThanOrEqual(0)
+    expect(box.y + box.height).toBeLessThanOrEqual(viewport.height)
+  }
+  const dialogBox = (await preview.boundingBox())!
+  expect(dialogBox.y + dialogBox.height).toBeLessThanOrEqual(page.viewportSize()!.height)
 })
 
 test('opens the comments panel and expands and collapses each comment', async ({ page }) => {
