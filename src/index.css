@@ -467,7 +467,7 @@ body {
   min-height: 0;
   box-sizing: border-box;
   width: 100%;
-  padding: 8px 120px 8px 8px;
+  padding: 8px 190px 8px 8px;
   font: inherit;
   resize: none;
   border: 1px solid #d0d7de;
@@ -479,6 +479,15 @@ body {
   right: 20px;
   bottom: calc(12px + env(safe-area-inset-bottom));
   min-height: 44px;
+}
+
+.reply-counter {
+  position: absolute;
+  right: 140px;
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  margin: 0;
+  pointer-events: none;
+  font-size: 0.9rem;
 }
 
 .reply-preview-backdrop {

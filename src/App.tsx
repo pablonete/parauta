@@ -468,6 +468,13 @@ function ReplyInput({
         value={text}
         onChange={(event) => setText(event.target.value)}
       />
+      {text.trim() && (
+        // Hard-coded until drawings and in-place comments can be added to a reply.
+        <p className="reply-counter">
+          <span aria-hidden="true">1 💬</span>
+          <span className="visually-hidden">Feedback in this reply: 1 text comment</span>
+        </p>
+      )}
       <Button
         className="reply-preview-button"
         disabled={!text.trim() || posting}
