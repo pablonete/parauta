@@ -308,6 +308,81 @@ test('attaches the drawing to the reply as PNGs laid out at the size each stroke
   await expect(page.getByLabel('Drawing layer').locator('polyline')).toHaveCount(0)
 })
 
+test('pastes a screenshot, draws and pins a comment on it, then posts the annotated image', async ({ page }) => {
+  let posted: { body: string; attachments: { contentType: string; data: string }[] } | undefined
+  await page.route('**/api/repos/demo/garden-journal/issues/*/comments/images', async (route) => {
+    posted = route.request().postDataJSON()
+    await route.fulfill({ status: 201, json: { id: 8 } })
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+  await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
+  const pasteTarget = page.getByLabel('Paste a screenshot')
+  await pasteTarget.evaluate(async (element) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 120
+    canvas.height = 80
+    const context = canvas.getContext('2d')!
+    context.fillStyle = '#00aa22'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    const blob = await new Promise<Blob>((resolve) => canvas.toBlob((result) => resolve(result!)))
+    const file = new File([blob], 'screenshot.png', { type: 'image/png' })
+    const clipboard = new DataTransfer()
+    clipboard.items.add(file)
+    element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData: clipboard }))
+  })
+  await expect(page.getByRole('img', { name: 'Pasted screenshot to annotate' })).toBeVisible()
+  await page.getByRole('button', { name: 'Draw with finger' }).click()
+  const layer = page.getByLabel('Drawing layer')
+  await layer.scrollIntoViewIfNeeded()
+  await layer.evaluate((element) => {
+    const rect = element.getBoundingClientRect()
+    for (const [type, x, y] of [['pointerdown', 10, 10], ['pointermove', 60, 40], ['pointerup', 60, 40]] as const) {
+      element.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, pointerId: 31, pointerType: 'pen', clientX: rect.left + x, clientY: rect.top + y,
+      }))
+    }
+  })
+  await page.getByRole('button', { name: 'Add numbered comment' }).click()
+  await layer.click({ position: { x: 90, y: 30 } })
+  await page.getByLabel('Comment 1').fill('Review the highlighted area.')
+  await page.getByRole('button', { name: 'Add comment' }).click()
+  await page.getByRole('button', { name: 'Preview reply' }).click()
+  const preview = page.getByRole('dialog', { name: 'Preview reply' })
+  await expect(preview).toContainText('The pasted screenshot is attached')
+  await expect(preview).toContainText('Review the highlighted area.')
+  await preview.getByRole('button', { name: 'Post reply' }).click()
+  await expect.poll(() => posted?.attachments.length).toBe(1)
+  expect(posted?.body).toContain('Review the highlighted area.')
+  expect(posted?.attachments[0].contentType).toBe('image/png')
+  const colors = await page.evaluate(async (data) => {
+    const image = new Image()
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve()
+      image.onerror = () => reject(new Error('Could not decode exported screenshot.'))
+      image.src = `data:image/png;base64,${data}`
+    })
+    const canvas = document.createElement('canvas')
+    canvas.width = image.width
+    canvas.height = image.height
+    const context = canvas.getContext('2d')!
+    context.drawImage(image, 0, 0)
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data
+    let green = 0
+    let red = 0
+    let blue = 0
+    for (let index = 0; index < pixels.length; index += 4) {
+      if (pixels[index + 1] > 120 && pixels[index] < 80) green++
+      if (pixels[index] > 180 && pixels[index + 1] < 80) red++
+      if (pixels[index + 2] > 160 && pixels[index] < 80) blue++
+    }
+    return { green, red, blue }
+  }, posted!.attachments[0].data)
+  expect(colors.green).toBeGreaterThan(0)
+  expect(colors.red).toBeGreaterThan(0)
+  expect(colors.blue).toBeGreaterThan(0)
+})
+
 test('posts numbered comments with their text and position and pins them on the image', async ({ page }) => {
   let posted: { body: string; attachments: { data: string }[] } | undefined
   await page.route('**/api/repos/demo/garden-journal/issues/*/comments/images', async (route) => {
@@ -365,7 +440,7 @@ test('keeps both the comment form and its pin on screen on a long page', async (
   await page.locator('.drawing-page').evaluate((element) => { element.style.minHeight = '3000px' })
   const layer = page.getByLabel('Drawing layer')
   await layer.scrollIntoViewIfNeeded()
-  await page.evaluate(() => window.scrollBy(0, 1200))
+  await page.evaluate(() => window.scrollBy(0, 900))
   const viewport = page.viewportSize()!
   const dock = (await page.locator('.reply-dock').boundingBox())!
   // Tap low in the visible part of the page, where the form would cover it if it were not moved
@@ -749,4 +824,80 @@ test('hides the text comment button while drawing and restores it after changing
   await expect(page.getByRole('button', { name: 'Read' })).toHaveAttribute('aria-pressed', 'true')
   await selectBody()
   await expect(commentButton).toBeVisible()
+})
+
+async function pasteInto(page: import('@playwright/test').Page, label: string, valid = true) {
+  await page.getByLabel(label, { exact: true }).evaluate(async (element, isValid) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 120
+    canvas.height = 80
+    canvas.getContext('2d')!.fillRect(0, 0, 120, 80)
+    const blob = isValid
+      ? await new Promise<Blob>((resolve) => canvas.toBlob((result) => resolve(result!)))
+      : new Blob(['not an image'], { type: 'image/png' })
+    const clipboard = new DataTransfer()
+    clipboard.items.add(new File([blob], 'screenshot.png', { type: 'image/png' }))
+    element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: clipboard }))
+  }, valid)
+}
+
+test('a corrupt pasted image keeps the marks, and a pasted image can be pasted in the reply box and removed', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+  await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
+  await page.getByRole('button', { name: 'Add numbered comment' }).click()
+  const layer = page.getByLabel('Drawing layer')
+  await layer.scrollIntoViewIfNeeded()
+  await layer.click({ position: { x: 40, y: 40 } })
+  await page.getByLabel('Comment 1').fill('Keep me')
+  await page.getByRole('button', { name: 'Add comment' }).click()
+  await pasteInto(page, 'Paste a screenshot', false)
+  await expect(page.getByRole('alert')).toContainText('could not be read')
+  await expect(page.getByRole('img', { name: 'Pasted screenshot to annotate' })).toHaveCount(0)
+  await expect(page.getByTestId('drawing-pin')).toHaveCount(1)
+
+  page.once('dialog', (dialog) => dialog.accept())
+  await pasteInto(page, 'Reply')
+  await expect(page.getByRole('img', { name: 'Pasted screenshot to annotate' })).toBeVisible()
+  await expect(page.getByTestId('drawing-pin')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Remove pasted image' }).click()
+  await expect(page.getByRole('img', { name: 'Pasted screenshot to annotate' })).toHaveCount(0)
+  await expect(page.getByLabel('Drawing layer')).toBeVisible()
+})
+
+test('retrying a failed post after rotating keeps the request id for a pasted image', async ({ page }) => {
+  const ids: string[] = []
+  await page.route('**/api/repos/demo/garden-journal/issues/*/comments/images', async (route) => {
+    ids.push(route.request().postDataJSON().requestId)
+    await route.fulfill(ids.length === 1 ? { status: 500, json: { error: 'boom' } } : { status: 201, json: { id: 8 } })
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+  await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
+  await pasteInto(page, 'Paste a screenshot')
+  await expect(page.getByRole('img', { name: 'Pasted screenshot to annotate' })).toBeVisible()
+  await page.getByRole('button', { name: 'Preview reply' }).click()
+  const preview = page.getByRole('dialog', { name: 'Preview reply' })
+  await preview.getByRole('button', { name: 'Post reply' }).click()
+  await expect.poll(() => ids.length).toBe(1)
+  const { width, height } = page.viewportSize()!
+  await page.setViewportSize({ width: height, height: width })
+  await preview.getByRole('button', { name: 'Post reply' }).click()
+  await expect.poll(() => ids.length).toBe(2)
+  expect(ids[1]).toBe(ids[0])
+})
+
+test('pasting text and an image together into the reply keeps the text and the page', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+  await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
+  const reply = page.getByLabel('Reply', { exact: true })
+  await reply.evaluate((element) => {
+    const clipboard = new DataTransfer()
+    clipboard.setData('text/plain', 'cell one\tcell two')
+    clipboard.items.add(new File(['x'], 'cells.png', { type: 'image/png' }))
+    element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: clipboard }))
+  })
+  await expect(page.getByRole('img', { name: 'Pasted screenshot to annotate' })).toHaveCount(0)
+  await expect(page.getByLabel('Drawing layer')).toBeVisible()
 })

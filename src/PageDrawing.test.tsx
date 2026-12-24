@@ -5,11 +5,12 @@ import { afterEach, expect, it, vi } from 'vitest'
 
 afterEach(cleanup)
 import PageDrawing from './PageDrawing'
-import { exportDrawingPng } from './drawing-export'
+import { decodePastedImage, exportDrawingPng } from './drawing-export'
 
 vi.mock('./drawing-export', async (importActual) => ({
   ...(await importActual<typeof import('./drawing-export')>()),
   exportDrawingPng: vi.fn(async () => ['cG5n']),
+  decodePastedImage: vi.fn(async () => ({ width: 200, height: 100 })),
 }))
 
 it('draws with a pen while finger gestures scroll, and can undo the stroke', async () => {
@@ -173,4 +174,86 @@ it('keeps typed comment text when the image is tapped again and includes an unad
       pins: [expect.objectContaining({ number: 1, text: 'Water here', x: 0.5, y: 0.5 })],
     }),
   )
+})
+
+it('pastes an image as the drawing background and offers it for reply export', async () => {
+  const onExportChange = vi.fn()
+  render(<ThemeProvider><PageDrawing onExportChange={onExportChange}>Page text</PageDrawing></ThemeProvider>)
+  const file = new File(['screenshot'], 'screenshot.png', { type: 'image/png' })
+  const item = { type: 'image/png', getAsFile: () => file }
+  fireEvent.paste(screen.getByLabelText('Paste a screenshot'), {
+    clipboardData: { items: [item], files: [file] },
+  })
+
+  const image = await screen.findByRole('img', { name: 'Pasted screenshot to annotate' })
+  expect(image.getAttribute('src')).toMatch(/^data:image\/png;base64,/)
+  expect(onExportChange).toHaveBeenLastCalledWith(expect.objectContaining({ hasImage: true, imageCount: 1 }))
+  const drawing = onExportChange.mock.lastCall![0] as { exportPng: () => Promise<string[]> }
+  await drawing.exportPng()
+  expect(vi.mocked(exportDrawingPng).mock.lastCall).toMatchObject([
+    expect.anything(),
+    [],
+    [],
+    { width: expect.any(Number), height: expect.any(Number) },
+  ])
+})
+
+function paste(file = new File(['screenshot'], 'screenshot.png', { type: 'image/png' })) {
+  fireEvent.paste(screen.getByLabelText('Paste a screenshot'), {
+    clipboardData: { items: [{ type: file.type, getAsFile: () => file }], files: [file] },
+  })
+}
+
+async function addPin() {
+  await userEvent.click(screen.getByRole('button', { name: 'Add numbered comment' }))
+  const layer = screen.getByLabelText('Drawing layer')
+  vi.spyOn(layer, 'getBoundingClientRect').mockReturnValue({
+    left: 0, top: 0, width: 100, height: 100, right: 100, bottom: 100, x: 0, y: 0, toJSON: () => ({}),
+  })
+  fireEvent.click(layer, { clientX: 50, clientY: 50 })
+  await userEvent.type(screen.getByLabelText('Comment 1'), 'Water here')
+  await userEvent.click(screen.getByRole('button', { name: 'Add comment' }))
+}
+
+it('keeps existing marks and shows an error when the pasted image cannot be decoded', async () => {
+  vi.mocked(decodePastedImage).mockRejectedValueOnce(new Error('The pasted image could not be read. Try another image.'))
+  render(<ThemeProvider><PageDrawing>Page text</PageDrawing></ThemeProvider>)
+  await addPin()
+  paste()
+  expect(await screen.findByRole('alert')).toHaveTextContent('could not be read')
+  expect(screen.queryByRole('img', { name: 'Pasted screenshot to annotate' })).toBeNull()
+  expect(screen.getByText('Page text')).toBeTruthy()
+  expect(screen.getAllByTestId('drawing-pin')).toHaveLength(1)
+})
+
+it('asks before a pasted image discards marks, and can remove the image', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true)
+  render(<ThemeProvider><PageDrawing>Page text</PageDrawing></ThemeProvider>)
+  await addPin()
+  paste()
+  await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1))
+  expect(screen.queryByRole('img', { name: 'Pasted screenshot to annotate' })).toBeNull()
+  expect(screen.getAllByTestId('drawing-pin')).toHaveLength(1)
+
+  paste()
+  expect(await screen.findByRole('img', { name: 'Pasted screenshot to annotate' })).toBeTruthy()
+  expect(screen.queryAllByTestId('drawing-pin')).toHaveLength(0)
+
+  await userEvent.click(screen.getByRole('button', { name: 'Remove pasted image' }))
+  expect(screen.queryByRole('img', { name: 'Pasted screenshot to annotate' })).toBeNull()
+  expect(screen.getByText('Page text')).toBeTruthy()
+  confirm.mockRestore()
+})
+
+it('exports a pasted image at the size fixed when it was pasted', async () => {
+  const onExportChange = vi.fn()
+  render(<ThemeProvider><PageDrawing onExportChange={onExportChange}>Page text</PageDrawing></ThemeProvider>)
+  const page = document.querySelector('.drawing-page') as HTMLElement
+  const rect = vi.spyOn(page, 'getBoundingClientRect')
+  rect.mockReturnValue({ width: 400, height: 50, left: 0, top: 0, right: 400, bottom: 50, x: 0, y: 0, toJSON: () => ({}) })
+  paste()
+  await screen.findByRole('img', { name: 'Pasted screenshot to annotate' })
+  rect.mockReturnValue({ width: 900, height: 50, left: 0, top: 0, right: 900, bottom: 50, x: 0, y: 0, toJSON: () => ({}) })
+  await (onExportChange.mock.lastCall![0] as { exportPng: () => Promise<string[]> }).exportPng()
+  expect(vi.mocked(exportDrawingPng).mock.lastCall![3]).toEqual({ width: 400, height: 200 })
 })

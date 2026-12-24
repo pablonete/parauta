@@ -42,6 +42,30 @@ test('drawing on a page', async ({ page }) => {
   await expect(page).toHaveScreenshot('drawing-page.png')
 })
 
+test('pasted image on a page', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+  await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
+  await page.getByLabel('Paste a screenshot').evaluate(async (element) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 240
+    canvas.height = 160
+    const context = canvas.getContext('2d')!
+    context.fillStyle = '#ddf4ff'
+    context.fillRect(0, 0, 240, 160)
+    context.fillStyle = '#0969da'
+    context.fillRect(20, 20, 120, 60)
+    const blob = await new Promise<Blob>((resolve) => canvas.toBlob((result) => resolve(result!)))
+    const clipboard = new DataTransfer()
+    clipboard.items.add(new File([blob], 'screenshot.png', { type: 'image/png' }))
+    element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData: clipboard }))
+  })
+  const image = page.getByRole('img', { name: 'Pasted screenshot to annotate' })
+  await expect(image).toBeVisible()
+  await image.evaluate((element) => window.scrollTo(0, element.getBoundingClientRect().top + window.scrollY - 150))
+  await expect(page).toHaveScreenshot('pasted-image.png')
+})
+
 test('comments panel', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: 'Garden journal', exact: true }).click()

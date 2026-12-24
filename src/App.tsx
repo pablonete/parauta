@@ -527,7 +527,7 @@ function ReplyInput({
   }
   const defaultReplyBack = replyBackTo !== null
   const pinCount = drawing?.pins.length ?? 0
-  const drawingCount = drawing?.hasStrokes ? 1 : 0
+  const drawingCount = drawing?.hasStrokes || drawing?.hasImage ? 1 : 0
   const textCount = textComments.length + (text.trim() ? 1 : 0)
   const feedbackCount = textCount + drawingCount + pinCount
   return (
@@ -551,6 +551,16 @@ function ReplyInput({
         placeholder="Write a reply…"
         value={text}
         onChange={(event) => setText(event.target.value)}
+        onPaste={(event) => {
+          // Cells copied from a spreadsheet carry text and an image; keep the text
+          if (event.clipboardData.types.includes('text/plain')) return
+          const files = Array.from(event.clipboardData.files)
+          if (!files.some((file) => file.type.startsWith('image/'))) return
+          const target = document.getElementById('drawing-paste')
+          if (!target) return
+          event.preventDefault()
+          target.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: event.clipboardData }))
+        }}
       />
       {feedbackCount > 0 && (
         <p className="reply-counter">
@@ -618,7 +628,11 @@ function ReplyInput({
             {drawing && (
               <section className="reply-text-comment">
                 <h3>Drawing</h3>
-                <p>The drawing is attached as an image over the page text.</p>
+                <p>
+                  {drawing.hasImage
+                    ? 'The pasted screenshot is attached with your drawing and comments.'
+                    : 'The drawing is attached as an image over the page text.'}
+                </p>
                 {drawing.pins.length > 0 && <pre className="reply-preview-text">{pinListing(drawing.pins, drawing.imageCount)}</pre>}
               </section>
             )}

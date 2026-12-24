@@ -413,13 +413,36 @@ body {
   margin-top: 16px;
 }
 
-.drawing-controls button {
+.drawing-controls button,
+.drawing-remove-image {
   min-height: 44px;
 }
 
 .drawing-controls button[aria-pressed="true"] {
   border-color: #0969da;
   background: #ddf4ff;
+}
+
+.drawing-paste-label {
+  display: block;
+  margin-top: 12px;
+  font-weight: 600;
+}
+
+.drawing-paste-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 6px;
+  padding: 8px;
+  border: 1px dashed #8c959f;
+  border-radius: 6px;
+  font: inherit;
+}
+
+.drawing-error {
+  margin: 6px 0;
+  color: #cf222e;
 }
 
 .drawing-notice {
@@ -432,6 +455,16 @@ body {
   position: relative;
   min-height: 240px;
   margin-top: 16px;
+}
+
+.drawing-page-image {
+  min-height: 0;
+}
+
+.pasted-image {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 
 .drawing-layer {
@@ -611,6 +644,10 @@ body {
 
 .notebook-section:has(.reply-dock) {
   padding-bottom: calc(var(--reply-height, 96px) + 40px);
+}
+
+.notebook-section:has(.reply-dock):has(.pin-form) {
+  padding-bottom: calc(100dvh + var(--reply-height, 96px) + 40px);
 }
 
 .reply-dock {
