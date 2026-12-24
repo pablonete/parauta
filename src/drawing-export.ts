@@ -13,6 +13,14 @@ const MAX_SIDE = 8000
 const MAX_PIXELS = 24_000_000
 const MAX_CHARACTERS = 50_000
 
+type TextRegion = {
+  x: number
+  y: number
+  width: number
+  height: number
+  highlights: { x: number; y: number; width: number; height: number }[]
+}
+
 // Draws the visible text of `page` with the browser's own line layout, by
 // reading each character's rectangle, so the image matches what was on screen.
 function paintText(context: CanvasRenderingContext2D, page: HTMLElement, origin: DOMRect) {
@@ -53,7 +61,14 @@ function paintText(context: CanvasRenderingContext2D, page: HTMLElement, origin:
 
 // Lays the page out at `width` in an off-screen copy, so text is where it was
 // when the strokes were drawn even if the screen was rotated or resized since.
-async function renderLayout(page: HTMLElement, width: number, height: number, strokes: Stroke[], pins: Pin[]): Promise<string> {
+async function renderLayout(
+  page: HTMLElement,
+  width: number,
+  height: number,
+  strokes: Stroke[],
+  pins: Pin[],
+  region?: TextRegion,
+): Promise<string> {
   const host = document.createElement('div')
   host.style.cssText = `position:absolute;left:-100000px;top:0;visibility:hidden;pointer-events:none;width:${width}px`
   const copy = page.cloneNode(true) as HTMLElement
@@ -75,6 +90,12 @@ async function renderLayout(page: HTMLElement, width: number, height: number, st
   context.scale(scale, scale)
   context.fillStyle = '#ffffff'
   context.fillRect(0, 0, width, height)
+  if (region) {
+    context.fillStyle = 'rgba(255, 213, 79, 0.45)'
+    for (const highlight of region.highlights) {
+      context.fillRect(highlight.x, highlight.y, highlight.width, highlight.height)
+    }
+  }
   try {
     paintText(context, copy, copy.getBoundingClientRect())
   } finally {
@@ -107,7 +128,27 @@ async function renderLayout(page: HTMLElement, width: number, height: number, st
     context.fillStyle = '#ffffff'
     context.fillText(String(pin.number), pin.x * width, pin.y * height + 1)
   }
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
+  let outputCanvas = canvas
+  if (region) {
+    const cropped = document.createElement('canvas')
+    cropped.width = Math.max(1, Math.round(region.width * scale))
+    cropped.height = Math.max(1, Math.round(region.height * scale))
+    const croppedContext = cropped.getContext('2d')
+    if (!croppedContext) throw new Error('Could not export the selected text.')
+    croppedContext.drawImage(
+      canvas,
+      region.x * scale,
+      region.y * scale,
+      region.width * scale,
+      region.height * scale,
+      0,
+      0,
+      cropped.width,
+      cropped.height,
+    )
+    outputCanvas = cropped
+  }
+  const blob = await new Promise<Blob | null>((resolve) => outputCanvas.toBlob(resolve, 'image/png'))
   if (!blob) throw new Error('Could not export the drawing.')
   const bytes = new Uint8Array(await blob.arrayBuffer())
   let binary = ''
@@ -115,6 +156,44 @@ async function renderLayout(page: HTMLElement, width: number, height: number, st
     binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000))
   }
   return btoa(binary)
+}
+
+export function exportTextSelectionPng(page: HTMLElement, range: Range): Promise<string> {
+  if (!page.contains(range.commonAncestorContainer)) {
+    throw new Error('The selected text is no longer on this page.')
+  }
+  const pageRect = page.getBoundingClientRect()
+  const rects = Array.from(range.getClientRects()).filter((rect) => rect.width > 0 && rect.height > 0)
+  if (pageRect.width <= 0 || pageRect.height <= 0 || rects.length === 0) {
+    throw new Error('Could not capture the selected text.')
+  }
+  const bounds = rects.reduce(
+    (current, rect) => ({
+      left: Math.min(current.left, rect.left),
+      top: Math.min(current.top, rect.top),
+      right: Math.max(current.right, rect.right),
+      bottom: Math.max(current.bottom, rect.bottom),
+    }),
+    { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity },
+  )
+  const padding = 12
+  const x = Math.max(0, bounds.left - pageRect.left - padding)
+  const y = Math.max(0, bounds.top - pageRect.top - padding)
+  const right = Math.min(pageRect.width, bounds.right - pageRect.left + padding)
+  const bottom = Math.min(pageRect.height, bounds.bottom - pageRect.top + padding)
+  if (right <= x || bottom <= y) throw new Error('Could not capture the selected text.')
+  return renderLayout(page, pageRect.width, pageRect.height, [], [], {
+    x,
+    y,
+    width: right - x,
+    height: bottom - y,
+    highlights: rects.map((rect) => ({
+      x: rect.left - pageRect.left,
+      y: rect.top - pageRect.top,
+      width: rect.width,
+      height: rect.height,
+    })),
+  })
 }
 
 // Which exported image (1-based) each pin lands in, in the order exportDrawingPng

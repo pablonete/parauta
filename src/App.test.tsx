@@ -4,10 +4,11 @@ import { ThemeProvider } from '@primer/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 
-const exportedImages = vi.hoisted(() => ({ current: ['aW1hZ2Ux'] }))
+const exportedImages = vi.hoisted(() => ({ current: ['aW1hZ2Ux'], selection: 'c2VsZWN0aW9u' }))
 vi.mock('./drawing-export', async (importActual) => ({
   ...(await importActual<typeof import('./drawing-export')>()),
   exportDrawingPng: vi.fn(async () => exportedImages.current),
+  exportTextSelectionPng: vi.fn(async () => exportedImages.selection),
 }))
 
 function renderApp() {
@@ -265,10 +266,10 @@ describe('App', () => {
 
   it('adds a comment on selected page text to the reply, quoting the selected text', async () => {
     const jsonHeaders = new Headers({ 'content-type': 'application/json' })
-    const posted: string[] = []
+    const posted: { url: string; payload: { body: string; attachments?: { data: string; alt: string }[] } }[] = []
     vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
       if (options?.method === 'POST') {
-        posted.push((JSON.parse(String(options.body)) as { body: string }).body)
+        posted.push({ url, payload: JSON.parse(String(options.body)) })
         return { ok: true, status: 201, headers: jsonHeaders, json: async () => ({}) }
       }
       const data: Record<string, unknown> = {
@@ -317,8 +318,15 @@ describe('App', () => {
     expect(within(preview).getByText('Selected page text.')).toBeInTheDocument()
     await userEvent.click(within(preview).getByRole('button', { name: 'Post reply' }))
     await waitFor(() =>
-      expect(posted).toEqual(['General reply.\n\n> Selected page text.\n\nClarify this sentence.']),
+      expect(posted).toHaveLength(1),
     )
+    expect(posted[0].url).toBe('/api/repos/demo/a/issues/2/comments/images')
+    expect(posted[0].payload.body).toBe('General reply.\n\n> Selected page text.\n\nClarify this sentence.')
+    expect(posted[0].payload.attachments).toEqual([{
+      data: exportedImages.selection,
+      contentType: 'image/png',
+      alt: 'Screenshot for in-place comment 1',
+    }])
   })
 
   it('attaches the drawing and reuses the request id only for an unchanged payload', async () => {

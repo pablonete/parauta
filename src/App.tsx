@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { Button, Heading, Text } from '@primer/react'
 import PageDrawing, { type DrawingExport } from './PageDrawing'
+import { exportTextSelectionPng } from './drawing-export'
 import {
   parseRepositoryReference,
   readAdded,
@@ -44,6 +45,7 @@ export interface PageComment {
 interface TextCommentDraft {
   selectedText: string
   body: string
+  screenshot: string
 }
 
 type State =
@@ -457,27 +459,37 @@ function ReplyInput({
       const token = readStoredToken()
       const commentBlocks = textComments.map(({ selectedText, body }) => `${quoteText(selectedText)}\n\n${body}`)
       const replyBody = [text.trim(), ...commentBlocks, drawing ? pinListing(drawing.pins, drawing.imageCount) : ''].filter(Boolean).join('\n\n')
+      const attachments = textComments.map(({ screenshot }, index) => ({
+        contentType: 'image/png',
+        data: screenshot,
+        alt: `Screenshot for in-place comment ${index + 1}`,
+      }))
+      if (drawing) {
+        const images = await drawing.exportPng()
+        attachments.push(
+          ...images.map((data, index) => ({
+            contentType: 'image/png',
+            data,
+            alt: images.length > 1 ? `Drawing ${index + 1}` : 'Drawing',
+          })),
+        )
+      }
       let payload: { body: string; requestId?: string; attachments?: { contentType: string; data: string; alt: string }[] } = {
         body: replyBody,
       }
-      if (drawing) {
-        const images = await drawing.exportPng()
-        const fingerprint = JSON.stringify([replyBody, images])
+      if (attachments.length > 0) {
+        const fingerprint = JSON.stringify([replyBody, attachments])
         if (lastRequest.current?.fingerprint !== fingerprint) {
           lastRequest.current = { fingerprint, id: newRequestId() }
         }
         payload = {
           body: replyBody,
           requestId: lastRequest.current.id,
-          attachments: images.map((data, index) => ({
-            contentType: 'image/png',
-            data,
-            alt: images.length > 1 ? `Drawing ${index + 1}` : 'Drawing',
-          })),
+          attachments,
         }
       }
       const response = await fetch(
-        `/api/repos/${notebookId}/issues/${pageNumber}/${replyBack ? 'reply-back' : drawing ? 'comments/images' : 'comments'}`,
+        `/api/repos/${notebookId}/issues/${pageNumber}/${replyBack ? 'reply-back' : attachments.length > 0 ? 'comments/images' : 'comments'}`,
         {
           method: 'POST',
           headers: {
@@ -583,6 +595,11 @@ function ReplyInput({
                 <h3>Text comment</h3>
                 <blockquote>{comment.selectedText}</blockquote>
                 <p>{comment.body}</p>
+                <img
+                  className="reply-text-comment-image"
+                  src={`data:image/png;base64,${comment.screenshot}`}
+                  alt={`Screenshot for in-place comment ${index + 1}`}
+                />
               </section>
             ))}
             {drawing && (
@@ -686,6 +703,8 @@ function PageView({
   const drawing = drawingPage === (selectedCommentId ?? 'description')
   const [commentDraft, setCommentDraft] = useState('')
   const [commentPopupOpen, setCommentPopupOpen] = useState(false)
+  const [capturingTextComment, setCapturingTextComment] = useState(false)
+  const [textCommentCaptureError, setTextCommentCaptureError] = useState<string | null>(null)
   const pageBodyRef = useRef<HTMLDivElement>(null)
   const historySummaryRef = useRef<HTMLElement>(null)
   const commentsPanelTriggerRef = useRef<HTMLButtonElement>(null)
@@ -841,14 +860,25 @@ function PageView({
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [selection])
-  const addTextComment = () => {
+  const addTextComment = async () => {
     const body = commentDraft.trim()
-    if (!body || !selection) return
-    setTextComments((current) => [...current, { selectedText: selection.text, body }])
-    setCommentDraft('')
-    setSelection(null)
-    setCommentPopupOpen(false)
-    window.getSelection()?.removeAllRanges()
+    const range = selectionRangeRef.current
+    const pageBody = pageBodyRef.current
+    if (!body || !selection || !range || !pageBody || capturingTextComment) return
+    setTextCommentCaptureError(null)
+    setCapturingTextComment(true)
+    try {
+      const screenshot = await exportTextSelectionPng(pageBody, range)
+      setTextComments((current) => [...current, { selectedText: selection.text, body, screenshot }])
+      setCommentDraft('')
+      setSelection(null)
+      setCommentPopupOpen(false)
+      window.getSelection()?.removeAllRanges()
+    } catch (failure) {
+      setTextCommentCaptureError(failure instanceof Error ? failure.message : 'Could not capture the selected text.')
+    } finally {
+      setCapturingTextComment(false)
+    }
   }
 
   return (
@@ -1020,15 +1050,17 @@ function PageView({
               <textarea
                 id="selected-text-comment"
                 autoFocus
+                disabled={capturingTextComment}
                 value={commentDraft}
                 onChange={(event) => setCommentDraft(event.target.value)}
               />
+              {textCommentCaptureError && <p role="alert">{textCommentCaptureError}</p>}
               <div className="text-comment-actions">
-                <Button size="small" onClick={() => { setSelection(null); setCommentDraft(''); setCommentPopupOpen(false) }}>
+                <Button size="small" disabled={capturingTextComment} onClick={() => { setSelection(null); setCommentDraft(''); setCommentPopupOpen(false) }}>
                   Cancel
                 </Button>
-                <Button size="small" variant="primary" disabled={!commentDraft.trim()} onClick={addTextComment}>
-                  Add comment
+                <Button size="small" variant="primary" disabled={!commentDraft.trim() || capturingTextComment} onClick={addTextComment}>
+                  {capturingTextComment ? 'Capturing…' : 'Add comment'}
                 </Button>
               </div>
             </div>
