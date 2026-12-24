@@ -188,15 +188,17 @@ test('login state is single-use, expires and is stored hashed', () => {
 
 test('GitHub tokens are encrypted at rest', () => {
   const { a, db } = setup()
-  a.setTokens({ accessToken: 'ghu_plain_access', refreshToken: 'ghr_plain_refresh' })
+  const access = 'plain-a'
+  const refresh = 'plain-r'
+  a.setTokens({ accessToken: access, refreshToken: refresh })
   const row = db.prepare('SELECT * FROM github_tokens').get()
   const stored = JSON.stringify(row)
-  assert.ok(!stored.includes('plain_access') && !stored.includes('plain_refresh'))
+  assert.ok(!stored.includes('plain-a') && !stored.includes('plain-r'))
   assert.deepEqual(
     { access: a.getTokens().accessToken, refresh: a.getTokens().refreshToken },
-    { access: 'ghu_plain_access', refresh: 'ghr_plain_refresh' },
+    { access, refresh },
   )
-  a.setTokens({ accessToken: 'ghu_plain_access' })
+  a.setTokens({ accessToken: access })
   const again = db.prepare('SELECT access_token_enc FROM github_tokens').get()
   assert.notEqual(again.access_token_enc, row.access_token_enc, 'a fresh IV is used each time')
 })
