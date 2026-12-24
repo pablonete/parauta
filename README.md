@@ -20,7 +20,7 @@ The snapshot below is refreshed by an automated workflow, but it may be out of d
 
 ### In progress
 
-- [#56 Numbered comments on the image](https://github.com/pablonete/parauta/issues/56) — In review
+- [#57 Paste a screenshot, then draw and comment on it](https://github.com/pablonete/parauta/issues/57) — In progress
 
 ### Blocked or awaiting owner action
 
@@ -28,13 +28,13 @@ The snapshot below is refreshed by an automated workflow, but it may be out of d
 - [#16 Create an AI model deployment and provide its credentials](https://github.com/pablonete/parauta/issues/16) — Awaiting owner
 - [#17 Register the GitHub App](https://github.com/pablonete/parauta/issues/17) — Awaiting owner
 - [#19 Protect \`main\` with a ruleset](https://github.com/pablonete/parauta/issues/19) — Awaiting owner
-- [#53 Attach a screenshot of what each in\-place comment points at](https://github.com/pablonete/parauta/issues/53) — Blocked
 - [#59 Summarize comments in the history panel](https://github.com/pablonete/parauta/issues/59) — Blocked
-- [#60 Plugin contract](https://github.com/pablonete/parauta/issues/60) — Blocked
 - [#61 Built\-in diagram plugin](https://github.com/pablonete/parauta/issues/61) — Blocked
 - [#62 Video building block](https://github.com/pablonete/parauta/issues/62) — Blocked
 - [#63 Draw on a video frame](https://github.com/pablonete/parauta/issues/63) — Blocked
-- [+3 more](https://github.com/pablonete/parauta/issues)
+- [#64 Embedded app plugin](https://github.com/pablonete/parauta/issues/64) — Blocked
+- [#65 First integration plugin for an external media workflow](https://github.com/pablonete/parauta/issues/65) — Blocked
+- [+1 more](https://github.com/pablonete/parauta/issues)
 
 ### Recently deployed
 
