@@ -468,6 +468,11 @@ function ReplyInput({
         value={text}
         onChange={(event) => setText(event.target.value)}
       />
+      {text.trim() && (
+        <p className="reply-counter" aria-label="Feedback in this reply: 1 text comment">
+          <span aria-hidden="true">1 💬</span>
+        </p>
+      )}
       <Button
         className="reply-preview-button"
         disabled={!text.trim() || posting}

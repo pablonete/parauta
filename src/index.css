@@ -481,6 +481,14 @@ body {
   min-height: 44px;
 }
 
+.reply-counter {
+  position: absolute;
+  right: 170px;
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  margin: 0;
+  font-size: 0.9rem;
+}
+
 .reply-preview-backdrop {
   position: fixed;
   inset: 0;

@@ -233,8 +233,10 @@ describe('App', () => {
     expect(historySummary.closest('details')).not.toHaveAttribute('open')
 
     const reply = screen.getByRole('textbox', { name: 'Reply' })
+    expect(screen.queryByLabelText(/Feedback in this reply/)).not.toBeInTheDocument()
     await userEvent.type(reply, 'Thanks')
     expect(reply).toHaveValue('Thanks')
+    expect(screen.getByLabelText('Feedback in this reply: 1 text comment')).toHaveTextContent('1 💬')
     const handle = screen.getByRole('separator', { name: 'Resize reply input' })
     expect(handle).toHaveAttribute('aria-valuenow', '96')
     handle.focus()
