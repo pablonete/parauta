@@ -21,6 +21,7 @@ The snapshot below is refreshed by an automated workflow, but it may be out of d
 ### In progress
 
 - [#60 Plugin contract](https://github.com/pablonete/parauta/issues/60) — In review
+- [#69 Triage agent feedback regularly](https://github.com/pablonete/parauta/issues/69) — In progress
 
 ### Blocked or awaiting owner action
 
@@ -38,11 +39,11 @@ The snapshot below is refreshed by an automated workflow, but it may be out of d
 
 ### Recently deployed
 
+- [736a6e8](https://github.com/pablonete/parauta/commit/736a6e8febc233e524479f55f185df5233c51014) — 2026-12-24
 - [c8fe2da](https://github.com/pablonete/parauta/commit/c8fe2da808cc6a3116356a9aad0f9a91d21063e7) — 2026-12-24
 - [cbcdfdc](https://github.com/pablonete/parauta/commit/cbcdfdcc5c0a03e95883ef471039c1e96d7534dd) — 2026-12-24
 - [8d26203](https://github.com/pablonete/parauta/commit/8d2620351994965f7173aac0a1c9d56c939622d8) — 2026-12-24
 - [a9f48f6](https://github.com/pablonete/parauta/commit/a9f48f6a22b1db73b72c6e0e10a62613744143b4) — 2026-12-24
-- [5fcbe7b](https://github.com/pablonete/parauta/commit/5fcbe7b31b6e98f88d346ee52ebcd104fe75dd5b) — 2026-12-24
 <!-- factory-status:end -->
 
 ## How the project is built
