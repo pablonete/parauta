@@ -407,6 +407,70 @@ body {
   overflow-wrap: anywhere;
 }
 
+.text-comment-anchor {
+  position: fixed;
+  z-index: 30;
+}
+
+.text-comment-popup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(320px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  box-sizing: border-box;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid #d0d7de;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 8px 24px rgba(31, 35, 40, 0.25);
+}
+
+.text-comment-quote {
+  max-height: 72px;
+  overflow: auto;
+  margin: 0;
+  padding: 6px 8px;
+  border-left: 3px solid #d0d7de;
+  color: #59636e;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.text-comment-popup textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 88px;
+  padding: 8px;
+  border: 1px solid #d0d7de;
+  border-radius: 6px;
+  font: inherit;
+  resize: vertical;
+}
+
+.text-comment-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.reply-text-comment {
+  flex: none;
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+
+.reply-text-comment h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+
+.reply-text-comment p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
 .page-comment-author {
   margin: 0 0 8px;
   color: #59636e;

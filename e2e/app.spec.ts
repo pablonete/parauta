@@ -99,6 +99,50 @@ test('opens a page and switches issue and repository from the header', async ({ 
   expect(overflow).toBe(false)
 })
 
+test('comments on selected page text and adds the comment to the reply', async ({ page }) => {
+  let postedBody: { body: string } | undefined
+  await page.route('**/api/repos/demo/garden-journal/issues/*/comments', async (route) => {
+    if (route.request().method() === 'POST') {
+      postedBody = route.request().postDataJSON() as { body: string }
+      await route.fulfill({ status: 201, json: { comment: { id: 8 } } })
+      return
+    }
+    await route.continue()
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+  await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
+
+  const selectedText = await page.locator('.page-body').evaluate((element) => {
+    const range = document.createRange()
+    range.selectNodeContents(element)
+    const selection = window.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+    element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+    return selection.toString()
+  })
+  const commentButton = page.getByRole('button', { name: 'Comment on selected text' })
+  await expect(commentButton).toBeVisible()
+  const buttonBox = await commentButton.boundingBox()
+  const viewport = page.viewportSize()!
+  expect(buttonBox!.x).toBeGreaterThanOrEqual(0)
+  expect(buttonBox!.x + buttonBox!.width).toBeLessThanOrEqual(viewport.width)
+  await commentButton.click()
+
+  const popup = page.getByRole('dialog', { name: 'Comment on selected text' })
+  await expect(popup.getByText(selectedText)).toBeVisible()
+  await popup.getByRole('textbox', { name: 'Comment' }).fill('Please clarify this.')
+  await popup.getByRole('button', { name: 'Add comment' }).click()
+  await expect(page.getByText('Feedback in this reply: 1 text comment')).toBeVisible()
+  await page.getByRole('button', { name: 'Preview reply' }).click()
+  const preview = page.getByRole('dialog', { name: 'Preview reply' })
+  await expect(preview.getByRole('heading', { name: 'Text comment' })).toBeVisible()
+  await expect(preview.getByText(selectedText)).toHaveCount(0)
+  await preview.getByRole('button', { name: 'Post reply' }).click()
+  await expect.poll(() => postedBody).toEqual({ body: 'Please clarify this.' })
+})
+
 test('opens the comments panel and expands and collapses each comment', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: 'Garden journal', exact: true }).click()

@@ -33,6 +33,11 @@ export interface PageComment {
   createdAt: string
 }
 
+interface TextCommentDraft {
+  selectedText: string
+  body: string
+}
+
 type State =
   | { status: 'loading' }
   | { status: 'locked'; message: string }
@@ -286,11 +291,15 @@ function clampReplyHeight(value: number, viewportHeight: number) {
 function ReplyInput({
   notebookId,
   pageNumber,
+  textComments,
   onPosted,
+  onClearTextComments,
 }: {
   notebookId: string
   pageNumber: number
+  textComments: TextCommentDraft[]
   onPosted: () => void
+  onClearTextComments: () => void
 }) {
   const [requestedHeight, setRequestedHeight] = useState(REPLY_DEFAULT_HEIGHT)
   const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight)
@@ -410,12 +419,14 @@ function ReplyInput({
     }
   }, [previewOpen, posting])
   const postReply = async (replyBack: boolean) => {
-    if (!text.trim() || posting || (replyBack && !replyBackTo)) return
+    if ((!text.trim() && textComments.length === 0) || posting || (replyBack && !replyBackTo)) return
     setPosting(true)
     setError(null)
     setMenuOpen(false)
     try {
       const token = readStoredToken()
+      const commentBlocks = textComments.map(({ body }) => body)
+      const replyBody = [text.trim(), ...commentBlocks].filter(Boolean).join('\n\n')
       const response = await fetch(
         `/api/repos/${notebookId}/issues/${pageNumber}/${replyBack ? 'reply-back' : 'comments'}`,
         {
@@ -424,7 +435,7 @@ function ReplyInput({
             'content-type': 'application/json',
             ...(token ? { authorization: `Bearer ${token}` } : {}),
           },
-          body: JSON.stringify({ body: text }),
+          body: JSON.stringify({ body: replyBody }),
         },
       )
       if (!response.ok) throw new Error(await errorMessage(response))
@@ -435,6 +446,7 @@ function ReplyInput({
           : null,
       )
       setText('')
+      onClearTextComments()
       setPreviewOpen(false)
       inputRef.current?.focus()
       onPosted()
@@ -446,6 +458,7 @@ function ReplyInput({
     }
   }
   const defaultReplyBack = replyBackTo !== null
+  const feedbackCount = textComments.length + (text.trim() ? 1 : 0)
   return (
     <div className="reply-dock">
       <div
@@ -468,16 +481,17 @@ function ReplyInput({
         value={text}
         onChange={(event) => setText(event.target.value)}
       />
-      {text.trim() && (
-        // Hard-coded until drawings and in-place comments can be added to a reply.
+      {feedbackCount > 0 && (
         <p className="reply-counter">
-          <span aria-hidden="true">1 💬</span>
-          <span className="visually-hidden">Feedback in this reply: 1 text comment</span>
+          <span aria-hidden="true">{feedbackCount} 💬</span>
+          <span className="visually-hidden">
+            Feedback in this reply: {feedbackCount} {feedbackCount === 1 ? 'text comment' : 'text comments'}
+          </span>
         </p>
       )}
       <Button
         className="reply-preview-button"
-        disabled={!text.trim() || posting}
+        disabled={feedbackCount === 0 || posting}
         onClick={() => {
           setError(null)
           setMenuOpen(false)
@@ -505,7 +519,13 @@ function ReplyInput({
             tabIndex={-1}
           >
             <h2 id="reply-preview-title">Preview reply</h2>
-            <pre className="reply-preview-text">{text}</pre>
+            {text.trim() && <pre className="reply-preview-text">{text}</pre>}
+            {textComments.map((comment, index) => (
+              <section key={`${index}:${comment.selectedText}`} className="reply-text-comment">
+                <h3>Text comment</h3>
+                <p>{comment.body}</p>
+              </section>
+            ))}
             {error && <p role="alert">{error}</p>}
             <div className="reply-preview-actions">
               <Button
@@ -587,6 +607,11 @@ function PageView({
   const [selectedCommentId, setSelectedCommentId] = useState<number | null>(null)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [commentsPanelOpen, setCommentsPanelOpen] = useState(false)
+  const [textComments, setTextComments] = useState<TextCommentDraft[]>([])
+  const [selection, setSelection] = useState<{ text: string; left: number; top: number } | null>(null)
+  const [commentDraft, setCommentDraft] = useState('')
+  const [commentPopupOpen, setCommentPopupOpen] = useState(false)
+  const pageBodyRef = useRef<HTMLDivElement>(null)
   const historySummaryRef = useRef<HTMLElement>(null)
   const commentsPanelTriggerRef = useRef<HTMLButtonElement>(null)
   const commentsPanelRef = useRef<HTMLElement>(null)
@@ -653,6 +678,54 @@ function PageView({
   const closeCommentsPanel = () => {
     setCommentsPanelOpen(false)
     commentsPanelTriggerRef.current?.focus()
+  }
+
+  const updateTextSelection = () => {
+    const currentSelection = window.getSelection()
+    const selectedText = currentSelection?.toString().trim()
+    const anchor = currentSelection?.anchorNode
+    const body = pageBodyRef.current
+    if (!selectedText || !anchor || !body?.contains(anchor)) {
+      setSelection(null)
+      setCommentPopupOpen(false)
+      return
+    }
+    if (!currentSelection?.rangeCount) return
+    const range = currentSelection?.getRangeAt(0)
+    if (
+      !range ||
+      !body.contains(range.startContainer) ||
+      !body.contains(range.endContainer)
+    ) return
+    const rect = range.getBoundingClientRect()
+    setCommentPopupOpen(false)
+    setCommentDraft('')
+    setSelection({
+      text: selectedText,
+      left: Math.max(8, Math.min(rect.left, window.innerWidth - 328)),
+      top: Math.max(8, Math.min(rect.bottom + 8, window.innerHeight - 320)),
+    })
+  }
+  useEffect(() => {
+    if (!selection) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setSelection(null)
+        setCommentDraft('')
+        setCommentPopupOpen(false)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [selection])
+  const addTextComment = () => {
+    const body = commentDraft.trim()
+    if (!body || !selection) return
+    setTextComments((current) => [...current, { selectedText: selection.text, body }])
+    setCommentDraft('')
+    setSelection(null)
+    setCommentPopupOpen(false)
+    window.getSelection()?.removeAllRanges()
   }
 
   return (
@@ -794,7 +867,13 @@ function PageView({
           </>
         )}
       </header>
-      <div className="page-body">
+      <div
+        ref={pageBodyRef}
+        className="page-body"
+        onMouseUp={updateTextSelection}
+        onKeyUp={updateTextSelection}
+        onTouchEnd={updateTextSelection}
+      >
         {selectedComment ? (
           <>
             <p className="page-comment-author">Comment by {selectedComment.author ?? 'Unknown author'}</p>
@@ -804,11 +883,46 @@ function PageView({
           page.body?.trim() || 'No description.'
         )}
       </div>
+      {selection && (
+        <div className="text-comment-anchor" style={{ left: selection.left, top: selection.top }}>
+          {!commentPopupOpen && (
+            <Button
+              size="small"
+              className="text-comment-trigger"
+              onClick={() => setCommentPopupOpen(true)}
+            >
+              Comment on selected text
+            </Button>
+          )}
+          {commentPopupOpen && (
+            <div className="text-comment-popup" role="dialog" aria-label="Comment on selected text">
+              <p className="text-comment-quote">{selection.text}</p>
+              <label htmlFor="selected-text-comment">Comment</label>
+              <textarea
+                id="selected-text-comment"
+                autoFocus
+                value={commentDraft}
+                onChange={(event) => setCommentDraft(event.target.value)}
+              />
+              <div className="text-comment-actions">
+                <Button size="small" onClick={() => { setSelection(null); setCommentDraft(''); setCommentPopupOpen(false) }}>
+                  Cancel
+                </Button>
+                <Button size="small" variant="primary" disabled={!commentDraft.trim()} onClick={addTextComment}>
+                  Add comment
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
       <ReplyInput
         key={`${notebook.id}#${page.number}`}
         notebookId={notebook.id}
         pageNumber={page.number}
+        textComments={textComments}
         onPosted={reloadComments}
+        onClearTextComments={() => setTextComments([])}
       />
     </article>
   )
