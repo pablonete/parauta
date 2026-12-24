@@ -425,7 +425,7 @@ function ReplyInput({
     setMenuOpen(false)
     try {
       const token = readStoredToken()
-      const commentBlocks = textComments.map(({ body }) => body)
+      const commentBlocks = textComments.map(({ body }) => `**Text comment:**\n\n${body}`)
       const replyBody = [text.trim(), ...commentBlocks].filter(Boolean).join('\n\n')
       const response = await fetch(
         `/api/repos/${notebookId}/issues/${pageNumber}/${replyBack ? 'reply-back' : 'comments'}`,

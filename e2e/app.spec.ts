@@ -140,7 +140,7 @@ test('comments on selected page text and adds the comment to the reply', async (
   await expect(preview.getByRole('heading', { name: 'Text comment' })).toBeVisible()
   await expect(preview.getByText(selectedText)).toHaveCount(0)
   await preview.getByRole('button', { name: 'Post reply' }).click()
-  await expect.poll(() => postedBody).toEqual({ body: 'Please clarify this.' })
+  await expect.poll(() => postedBody).toEqual({ body: '**Text comment:**\n\nPlease clarify this.' })
 })
 
 test('opens the comments panel and expands and collapses each comment', async ({ page }) => {

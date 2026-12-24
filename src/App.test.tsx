@@ -302,13 +302,18 @@ describe('App', () => {
     await userEvent.click(within(popup).getByRole('button', { name: 'Add comment' }))
 
     expect(screen.getByText('Feedback in this reply: 1 text comment')).toBeInTheDocument()
+    await userEvent.type(screen.getByRole('textbox', { name: 'Reply' }), 'General reply.')
+    expect(screen.getByText('Feedback in this reply: 2 text comments')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Preview reply' }))
     const preview = screen.getByRole('dialog', { name: 'Preview reply' })
+    expect(within(preview).getByText('General reply.')).toBeInTheDocument()
     expect(within(preview).getByRole('heading', { name: 'Text comment' })).toBeInTheDocument()
     expect(within(preview).getByText('Clarify this sentence.')).toBeInTheDocument()
     expect(within(preview).queryByText('Selected page text.')).not.toBeInTheDocument()
     await userEvent.click(within(preview).getByRole('button', { name: 'Post reply' }))
-    await waitFor(() => expect(posted).toEqual(['Clarify this sentence.']))
+    await waitFor(() =>
+      expect(posted).toEqual(['General reply.\n\n**Text comment:**\n\nClarify this sentence.']),
+    )
   })
 
   it('previews a reply before posting it as an issue comment', async () => {
