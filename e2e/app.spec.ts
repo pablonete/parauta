@@ -113,6 +113,66 @@ test('opens a page and switches issue and repository from the header', async ({ 
   expect(overflow).toBe(false)
 })
 
+test('draws on the page and keeps finger gestures for scrolling in pen mode', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+  await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
+  await page.getByRole('button', { name: 'Draw with pen' }).click()
+  const layer = page.getByLabel('Drawing layer')
+  await layer.scrollIntoViewIfNeeded()
+  const initialLayerTop = await layer.evaluate((element) => element.getBoundingClientRect().top + window.scrollY)
+  await layer.evaluate((element) => {
+    const rect = element.getBoundingClientRect()
+    for (const [type, x, y] of [['pointerdown', 10, 10], ['pointermove', 60, 40], ['pointerup', 60, 40]] as const) {
+      element.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, pointerId: 12, pointerType: 'pen', clientX: rect.left + x, clientY: rect.top + y,
+      }))
+    }
+  })
+  await expect(layer.locator('polyline')).toHaveCount(1)
+  expect(await layer.evaluate((element) => element.getBoundingClientRect().top + window.scrollY)).toBe(initialLayerTop)
+  await layer.evaluate((element) => {
+    for (const [type, y] of [['pointerdown', 120], ['pointermove', 60], ['pointerup', 60]] as const) {
+      element.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 13, pointerType: 'touch', clientY: y }))
+    }
+  })
+  await expect(layer.locator('polyline')).toHaveCount(1)
+  await page.evaluate(() => { document.body.style.minHeight = '2500px' })
+  await layer.scrollIntoViewIfNeeded()
+  const touchBox = (await layer.boundingBox())!
+  const touchX = touchBox.x + 30
+  const touchY = Math.max(50, Math.min(touchBox.y + 80, page.viewportSize()!.height - 160))
+  const beforeScroll = await page.evaluate(() => window.scrollY)
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: touchX, y: touchY }] })
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: touchX, y: touchY - 50 }] })
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(beforeScroll)
+  await expect(layer.locator('polyline')).toHaveCount(1)
+  await cdp.detach()
+  await page.getByRole('button', { name: 'Draw with finger' }).click()
+  await layer.evaluate((element) => {
+    const rect = element.getBoundingClientRect()
+    for (const [type, x] of [['pointerdown', 10], ['pointermove', 60], ['pointerup', 60]] as const) {
+      element.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, pointerId: 14, pointerType: 'touch', clientX: rect.left + x, clientY: rect.top + 10,
+      }))
+    }
+  })
+  await expect(layer.locator('polyline')).toHaveCount(2)
+  await page.getByRole('button', { name: 'Undo stroke' }).click()
+  await expect(layer.locator('polyline')).toHaveCount(1)
+  await layer.scrollIntoViewIfNeeded()
+  const box = (await layer.boundingBox())!
+  await page.mouse.move(box.x + 20, box.y + 20)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 80, box.y + 50, { steps: 4 })
+  await page.mouse.up()
+  await expect(layer.locator('polyline')).toHaveCount(2)
+  await page.getByRole('button', { name: 'Read', exact: true }).click()
+  await expect(layer).toHaveCSS('pointer-events', 'none')
+})
+
 test('comments on selected page text and adds the comment to the reply', async ({ page }) => {
   let postedBody: { body: string } | undefined
   await page.route('**/api/repos/demo/garden-journal/issues/*/comments', async (route) => {
@@ -433,4 +493,25 @@ test('the preview actions and menu stay on screen with a long reply', async ({ p
   await page.keyboard.press('Escape')
   await expect(preview.getByRole('menu')).toHaveCount(0)
   await expect(preview).toBeVisible()
+})
+
+test('hides the text comment button while drawing and restores it after changing history', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+  await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
+  const commentButton = page.getByRole('button', { name: 'Comment on selected text' })
+  const selectBody = () =>
+    page.locator('.page-body').evaluate((element) => window.getSelection()!.selectAllChildren(element))
+
+  await page.getByRole('button', { name: 'Draw with pen' }).click()
+  await selectBody()
+  await expect(commentButton).toBeHidden()
+
+  await page.getByText('History (2 comments)').click()
+  await page.getByRole('button', { name: /demo-neighbour/ }).click()
+  await page.getByText('History (2 comments)').click()
+  await page.getByRole('button', { name: 'Description' }).click()
+  await expect(page.getByRole('button', { name: 'Read' })).toHaveAttribute('aria-pressed', 'true')
+  await selectBody()
+  await expect(commentButton).toBeVisible()
 })

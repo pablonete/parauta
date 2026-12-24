@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { Button, Heading, Text } from '@primer/react'
+import PageDrawing from './PageDrawing'
 import {
   parseRepositoryReference,
   readAdded,
@@ -619,6 +620,8 @@ function PageView({
   const [commentsPanelOpen, setCommentsPanelOpen] = useState(false)
   const [textComments, setTextComments] = useState<TextCommentDraft[]>([])
   const [selection, setSelection] = useState<{ text: string; left: number; top: number } | null>(null)
+  const [drawingPage, setDrawingPage] = useState<string | number | null>(null)
+  const drawing = drawingPage === (selectedCommentId ?? 'description')
   const [commentDraft, setCommentDraft] = useState('')
   const [commentPopupOpen, setCommentPopupOpen] = useState(false)
   const pageBodyRef = useRef<HTMLDivElement>(null)
@@ -628,6 +631,7 @@ function PageView({
   const selectedComment = comments.find((comment) => comment.id === selectedCommentId)
   const selectHistoryEntry = (id: number | null) => {
     setSelectedCommentId(id)
+    setDrawingPage(null)
     setHistoryOpen(false)
     historySummaryRef.current?.focus()
   }
@@ -924,20 +928,19 @@ function PageView({
           </>
         )}
       </header>
-      <div
-        ref={pageBodyRef}
-        className="page-body"
-      >
-        {selectedComment ? (
-          <>
-            <p className="page-comment-author">Comment by {selectedComment.author ?? 'Unknown author'}</p>
-            {selectedComment.body || 'No comment text.'}
-          </>
-        ) : (
-          page.body?.trim() || 'No description.'
-        )}
-      </div>
-      {selection && (
+      <PageDrawing key={selectedCommentId ?? 'description'} onModeChange={(mode) => setDrawingPage(mode === 'read' ? null : (selectedCommentId ?? 'description'))}>
+        <div ref={pageBodyRef} className="page-body">
+          {selectedComment ? (
+            <>
+              <p className="page-comment-author">Comment by {selectedComment.author ?? 'Unknown author'}</p>
+              {selectedComment.body || 'No comment text.'}
+            </>
+          ) : (
+            page.body?.trim() || 'No description.'
+          )}
+        </div>
+      </PageDrawing>
+      {selection && !drawing && (
         <div className="text-comment-anchor" style={{ left: selection.left, top: selection.top }}>
           {!commentPopupOpen && (
             <Button

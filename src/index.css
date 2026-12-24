@@ -402,9 +402,49 @@ body {
 }
 
 .page-body {
-  margin-top: 16px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.drawing-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.drawing-controls button {
+  min-height: 44px;
+}
+
+.drawing-controls button[aria-pressed="true"] {
+  border-color: #0969da;
+  background: #ddf4ff;
+}
+
+.drawing-notice {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: #59636e;
+}
+
+.drawing-page {
+  position: relative;
+  min-height: 240px;
+  margin-top: 16px;
+}
+
+.drawing-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.drawing-layer-read {
+  pointer-events: none;
 }
 
 .text-comment-anchor {
