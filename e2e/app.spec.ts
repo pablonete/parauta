@@ -211,25 +211,39 @@ test('comments on selected page text and adds the comment to the reply', async (
   await expect(preview.getByAltText('Screenshot for in-place comment 1')).toBeVisible()
   await preview.getByRole('button', { name: 'Post reply' }).click()
   await expect.poll(() => postedBody?.body).toBe(
-    `${selectedText.split(/\r?\n/).map((line) => (line.trim() ? `> ${line}` : '>')).join('\n')}\n\nPlease clarify this.`,
+    `**Comment 1**\n\n${selectedText.split(/\r?\n/).map((line) => (line.trim() ? `> ${line}` : '>')).join('\n')}\n\nPlease clarify this.`,
   )
   expect(postedBody?.attachments).toHaveLength(1)
   expect(postedBody?.attachments?.[0]).toMatchObject({
     contentType: 'image/png',
     alt: 'Screenshot for in-place comment 1',
   })
-  const screenshotSize = await page.evaluate(async (data) => {
+  const screenshot = await page.evaluate(async (data) => {
     const image = new Image()
     await new Promise<void>((resolve, reject) => {
       image.onload = () => resolve()
       image.onerror = () => reject(new Error('Could not decode selected-text screenshot.'))
       image.src = `data:image/png;base64,${data}`
     })
-    return { width: image.naturalWidth, height: image.naturalHeight }
+    const canvas = document.createElement('canvas')
+    canvas.width = image.naturalWidth
+    canvas.height = image.naturalHeight
+    const context = canvas.getContext('2d')!
+    context.drawImage(image, 0, 0)
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data
+    let highlight = 0
+    let ink = 0
+    for (let index = 0; index < pixels.length; index += 4) {
+      const [r, g, b] = [pixels[index], pixels[index + 1], pixels[index + 2]]
+      if (r > 240 && g > 200 && g < 245 && b < 200) highlight++
+      else if (r < 100 && g < 100 && b < 100) ink++
+    }
+    return { width: image.naturalWidth, height: image.naturalHeight, highlight, ink }
   }, postedBody!.attachments![0].data)
-  expect(screenshotSize.width).toBeGreaterThan(0)
-  expect(screenshotSize.height).toBeGreaterThan(0)
-  expect(screenshotSize.width).toBeLessThan(800)
+  expect(screenshot.width).toBeGreaterThan(0)
+  expect(screenshot.width).toBeLessThan(800)
+  expect(screenshot.highlight).toBeGreaterThan(50)
+  expect(screenshot.ink).toBeGreaterThan(20)
 })
 
 test('attaches the drawing to the reply as PNGs laid out at the size each stroke was drawn at', async ({ page }) => {

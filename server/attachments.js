@@ -105,7 +105,10 @@ function defaultRunGh(args, { token, cwd }) {
       'gh',
       args,
       { cwd, timeout: GH_TIMEOUT_MS, env: { ...process.env, GH_TOKEN: token } },
-      (error) => (error ? reject(new Error('gh failed')) : resolve()),
+      (error) => {
+        if (!error) return resolve()
+        reject(Object.assign(new Error('gh failed'), { code: error.code }))
+      },
     )
   })
 }
@@ -177,7 +180,14 @@ export function createAttachmentPoster({ github, tokenProvider, runGh = defaultR
       let failed = false
       try {
         await runGh(args, { token, cwd: directory })
-      } catch {
+      } catch (error) {
+        // Nothing was posted without gh, so the client can safely post text only.
+        if (error?.code === 'ENOENT') {
+          throw new AttachmentError(
+            501,
+            'Posting images needs the gh CLI, which is not installed on this server.',
+          )
+        }
         failed = true
       }
       // Whether gh succeeded or not, the marker tells what GitHub holds.

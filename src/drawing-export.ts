@@ -12,6 +12,8 @@ const MAX_IMAGES = 10
 const MAX_SIDE = 8000
 const MAX_PIXELS = 24_000_000
 const MAX_CHARACTERS = 50_000
+// Taller selections keep their top part, so the text stays legible.
+const MAX_REGION_HEIGHT = 1600
 
 type TextRegion = {
   x: number
@@ -23,7 +25,7 @@ type TextRegion = {
 
 // Draws the visible text of `page` with the browser's own line layout, by
 // reading each character's rectangle, so the image matches what was on screen.
-function paintText(context: CanvasRenderingContext2D, page: HTMLElement, origin: DOMRect) {
+function paintText(context: CanvasRenderingContext2D, page: HTMLElement, origin: DOMRect, vertical?: { top: number; bottom: number }) {
   const walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT)
   const range = document.createRange()
   let characters = 0
@@ -31,6 +33,11 @@ function paintText(context: CanvasRenderingContext2D, page: HTMLElement, origin:
     const text = node.textContent ?? ''
     const parent = node.parentElement
     if (!parent || !text.trim()) continue
+    if (vertical) {
+      range.selectNodeContents(node)
+      const box = range.getBoundingClientRect()
+      if (box.bottom - origin.top < vertical.top || box.top - origin.top > vertical.bottom) continue
+    }
     const style = getComputedStyle(parent)
     context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
     context.fillStyle = style.color
@@ -77,19 +84,24 @@ async function renderLayout(
   host.append(copy)
   page.parentElement!.append(host)
   const canvas = document.createElement('canvas')
+  // A selection screenshot renders only its region, so a long page doesn't
+  // shrink the text.
+  const outWidth = region?.width ?? width
+  const outHeight = region?.height ?? height
   const scale = Math.min(
     window.devicePixelRatio || 1,
     2,
-    MAX_SIDE / Math.max(width, height),
-    Math.sqrt(MAX_PIXELS / (width * height)),
+    MAX_SIDE / Math.max(outWidth, outHeight),
+    Math.sqrt(MAX_PIXELS / (outWidth * outHeight)),
   )
-  canvas.width = Math.max(1, Math.round(width * scale))
-  canvas.height = Math.max(1, Math.round(height * scale))
+  canvas.width = Math.max(1, Math.round(outWidth * scale))
+  canvas.height = Math.max(1, Math.round(outHeight * scale))
   const context = canvas.getContext('2d')
   if (!context) throw new Error('Could not export the drawing.')
   context.scale(scale, scale)
   context.fillStyle = '#ffffff'
-  context.fillRect(0, 0, width, height)
+  context.fillRect(0, 0, outWidth, outHeight)
+  if (region) context.translate(-region.x, -region.y)
   if (region) {
     context.fillStyle = 'rgba(255, 213, 79, 0.45)'
     for (const highlight of region.highlights) {
@@ -97,7 +109,12 @@ async function renderLayout(
     }
   }
   try {
-    paintText(context, copy, copy.getBoundingClientRect())
+    paintText(
+      context,
+      copy,
+      copy.getBoundingClientRect(),
+      region && { top: region.y, bottom: region.y + region.height },
+    )
   } finally {
     host.remove()
   }
@@ -128,27 +145,7 @@ async function renderLayout(
     context.fillStyle = '#ffffff'
     context.fillText(String(pin.number), pin.x * width, pin.y * height + 1)
   }
-  let outputCanvas = canvas
-  if (region) {
-    const cropped = document.createElement('canvas')
-    cropped.width = Math.max(1, Math.round(region.width * scale))
-    cropped.height = Math.max(1, Math.round(region.height * scale))
-    const croppedContext = cropped.getContext('2d')
-    if (!croppedContext) throw new Error('Could not export the selected text.')
-    croppedContext.drawImage(
-      canvas,
-      region.x * scale,
-      region.y * scale,
-      region.width * scale,
-      region.height * scale,
-      0,
-      0,
-      cropped.width,
-      cropped.height,
-    )
-    outputCanvas = cropped
-  }
-  const blob = await new Promise<Blob | null>((resolve) => outputCanvas.toBlob(resolve, 'image/png'))
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
   if (!blob) throw new Error('Could not export the drawing.')
   const bytes = new Uint8Array(await blob.arrayBuffer())
   let binary = ''
@@ -180,7 +177,7 @@ export function exportTextSelectionPng(page: HTMLElement, range: Range): Promise
   const x = Math.max(0, bounds.left - pageRect.left - padding)
   const y = Math.max(0, bounds.top - pageRect.top - padding)
   const right = Math.min(pageRect.width, bounds.right - pageRect.left + padding)
-  const bottom = Math.min(pageRect.height, bounds.bottom - pageRect.top + padding)
+  const bottom = Math.min(pageRect.height, bounds.bottom - pageRect.top + padding, y + MAX_REGION_HEIGHT)
   if (right <= x || bottom <= y) throw new Error('Could not capture the selected text.')
   return renderLayout(page, pageRect.width, pageRect.height, [], [], {
     x,

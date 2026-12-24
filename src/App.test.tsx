@@ -264,6 +264,88 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { name: 'Notebooks' })).toBeInTheDocument()
   })
 
+  it('attaches at most 10 screenshots, lets comments be removed, and posts text only when images are unavailable', async () => {
+    const jsonHeaders = new Headers({ 'content-type': 'application/json' })
+    const posted: { url: string; payload: { body: string; attachments?: { alt: string }[] } }[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
+      if (options?.method === 'POST') {
+        posted.push({ url, payload: JSON.parse(String(options.body)) })
+        return url.endsWith('/comments/images')
+          ? { ok: false, status: 501, headers: jsonHeaders, json: async () => ({ error: 'no gh' }) }
+          : { ok: true, status: 201, headers: jsonHeaders, json: async () => ({}) }
+      }
+      const data: Record<string, unknown> = {
+        '/api/notebooks': [{ id: 'demo/a', name: 'Alpha', description: null, issueCount: 1 }],
+        '/api/notebooks/demo/a/issues': [
+          { number: 2, title: 'Newer', state: 'open', body: 'Selected page text.', labels: [], assignee: null, updatedAt: '2026-02-01T00:00:00Z' },
+        ],
+        '/api/notebooks/demo/a/issues/2/comments': [],
+      }
+      return { ok: true, status: 200, headers: jsonHeaders, json: async () => data[url] ?? { assignee: null } }
+    }))
+    renderApp()
+    await userEvent.click(await screen.findByRole('button', { name: 'Alpha' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Newer' }))
+    const pageBody = screen.getByText('Selected page text.').closest('.page-body')!
+    Range.prototype.getBoundingClientRect = () => ({ left: 12, right: 100, top: 20, bottom: 40 }) as DOMRect
+    for (let count = 1; count <= 11; count++) {
+      const range = document.createRange()
+      range.selectNodeContents(pageBody.firstChild!)
+      const selection = window.getSelection()!
+      selection.removeAllRanges()
+      selection.addRange(range)
+      await act(async () => { document.dispatchEvent(new Event('selectionchange')) })
+      await userEvent.click(screen.getByRole('button', { name: 'Comment on selected text' }))
+      const popup = screen.getByRole('dialog', { name: 'Comment on selected text' })
+      await userEvent.type(within(popup).getByRole('textbox', { name: 'Comment' }), `Note ${count}`)
+      await userEvent.click(within(popup).getByRole('button', { name: 'Add comment' }))
+      await screen.findByText(`Feedback in this reply: ${count} text comment${count === 1 ? '' : 's'}`)
+    }
+    await userEvent.click(screen.getByRole('button', { name: 'Preview reply' }))
+    const preview = screen.getByRole('dialog', { name: 'Preview reply' })
+    expect(within(preview).getByText(/Only the first 10 comments get a screenshot/)).toBeInTheDocument()
+    await userEvent.click(within(preview).getByRole('button', { name: 'Post reply' }))
+    await waitFor(() => expect(posted).toHaveLength(2))
+    expect(posted[0].url).toBe('/api/repos/demo/a/issues/2/comments/images')
+    expect(posted[0].payload.attachments).toHaveLength(10)
+    expect(posted[0].payload.body).toContain('**Comment 11**')
+    expect(posted[1].url).toBe('/api/repos/demo/a/issues/2/comments')
+    expect(posted[1].payload.attachments).toBeUndefined()
+    expect(posted[1].payload.body).toBe(posted[0].payload.body)
+  })
+
+  it('removes a text comment from the reply preview', async () => {
+    const jsonHeaders = new Headers({ 'content-type': 'application/json' })
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const data: Record<string, unknown> = {
+        '/api/notebooks': [{ id: 'demo/a', name: 'Alpha', description: null, issueCount: 1 }],
+        '/api/notebooks/demo/a/issues': [
+          { number: 2, title: 'Newer', state: 'open', body: 'Selected page text.', labels: [], assignee: null, updatedAt: '2026-02-01T00:00:00Z' },
+        ],
+        '/api/notebooks/demo/a/issues/2/comments': [],
+      }
+      return { ok: true, status: 200, headers: jsonHeaders, json: async () => data[url] ?? { assignee: null } }
+    }))
+    renderApp()
+    await userEvent.click(await screen.findByRole('button', { name: 'Alpha' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Newer' }))
+    const pageBody = screen.getByText('Selected page text.').closest('.page-body')!
+    Range.prototype.getBoundingClientRect = () => ({ left: 12, right: 100, top: 20, bottom: 40 }) as DOMRect
+    const range = document.createRange()
+    range.selectNodeContents(pageBody.firstChild!)
+    window.getSelection()!.removeAllRanges()
+    window.getSelection()!.addRange(range)
+    await act(async () => { document.dispatchEvent(new Event('selectionchange')) })
+    await userEvent.click(screen.getByRole('button', { name: 'Comment on selected text' }))
+    const popup = screen.getByRole('dialog', { name: 'Comment on selected text' })
+    await userEvent.type(within(popup).getByRole('textbox', { name: 'Comment' }), 'Remove me')
+    await userEvent.click(within(popup).getByRole('button', { name: 'Add comment' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Preview reply' }))
+    const preview = screen.getByRole('dialog', { name: 'Preview reply' })
+    await userEvent.click(within(preview).getByRole('button', { name: 'Remove comment 1' }))
+    expect(within(preview).queryByText('Remove me')).not.toBeInTheDocument()
+  })
+
   it('adds a comment on selected page text to the reply, quoting the selected text', async () => {
     const jsonHeaders = new Headers({ 'content-type': 'application/json' })
     const posted: { url: string; payload: { body: string; attachments?: { data: string; alt: string }[] } }[] = []
@@ -321,7 +403,7 @@ describe('App', () => {
       expect(posted).toHaveLength(1),
     )
     expect(posted[0].url).toBe('/api/repos/demo/a/issues/2/comments/images')
-    expect(posted[0].payload.body).toBe('General reply.\n\n> Selected page text.\n\nClarify this sentence.')
+    expect(posted[0].payload.body).toBe('General reply.\n\n**Comment 1**\n\n> Selected page text.\n\nClarify this sentence.')
     expect(posted[0].payload.attachments).toEqual([{
       data: exportedImages.selection,
       contentType: 'image/png',

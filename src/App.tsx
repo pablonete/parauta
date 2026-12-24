@@ -2,6 +2,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEve
 import { Button, Heading, Text } from '@primer/react'
 import PageDrawing, { type DrawingExport } from './PageDrawing'
 import { exportTextSelectionPng } from './drawing-export'
+
+// The server's limit on images per comment.
+const MAX_ATTACHMENTS = 10
 import {
   parseRepositoryReference,
   readAdded,
@@ -322,6 +325,7 @@ function ReplyInput({
   drawing,
   onPosted,
   onClearTextComments,
+  onRemoveTextComment,
 }: {
   notebookId: string
   pageNumber: number
@@ -329,6 +333,7 @@ function ReplyInput({
   drawing: DrawingExport | null
   onPosted: () => void
   onClearTextComments: () => void
+  onRemoveTextComment: (index: number) => void
 }) {
   const [requestedHeight, setRequestedHeight] = useState(REPLY_DEFAULT_HEIGHT)
   const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight)
@@ -457,48 +462,49 @@ function ReplyInput({
     setMenuOpen(false)
     try {
       const token = readStoredToken()
-      const commentBlocks = textComments.map(({ selectedText, body }) => `${quoteText(selectedText)}\n\n${body}`)
+      const commentBlocks = textComments.map(
+        ({ selectedText, body }, index) => `**Comment ${index + 1}**\n\n${quoteText(selectedText)}\n\n${body}`,
+      )
       const replyBody = [text.trim(), ...commentBlocks, drawing ? pinListing(drawing.pins, drawing.imageCount) : ''].filter(Boolean).join('\n\n')
-      const attachments = textComments.map(({ screenshot }, index) => ({
-        contentType: 'image/png',
-        data: screenshot,
-        alt: `Screenshot for in-place comment ${index + 1}`,
-      }))
-      if (drawing) {
-        const images = await drawing.exportPng()
-        attachments.push(
-          ...images.map((data, index) => ({
-            contentType: 'image/png',
-            data,
-            alt: images.length > 1 ? `Drawing ${index + 1}` : 'Drawing',
-          })),
+      const drawingImages = drawing ? await drawing.exportPng() : []
+      // The server accepts a limited number of images; comments past it keep their text only.
+      const screenshotSlots = Math.max(0, MAX_ATTACHMENTS - drawingImages.length)
+      const attachments = [
+        ...textComments.flatMap(({ screenshot }, index) =>
+          index < screenshotSlots
+            ? [{ contentType: 'image/png', data: screenshot, alt: `Screenshot for in-place comment ${index + 1}` }]
+            : [],
+        ),
+        ...drawingImages.map((data, index) => ({
+          contentType: 'image/png',
+          data,
+          alt: drawingImages.length > 1 ? `Drawing ${index + 1}` : 'Drawing',
+        })),
+      ]
+      const send = (withImages: boolean) => {
+        let payload: { body: string; requestId?: string; attachments?: typeof attachments } = { body: replyBody }
+        if (withImages) {
+          const fingerprint = JSON.stringify([replyBody, attachments])
+          if (lastRequest.current?.fingerprint !== fingerprint) {
+            lastRequest.current = { fingerprint, id: newRequestId() }
+          }
+          payload = { body: replyBody, requestId: lastRequest.current.id, attachments }
+        }
+        return fetch(
+          `/api/repos/${notebookId}/issues/${pageNumber}/${replyBack ? 'reply-back' : withImages ? 'comments/images' : 'comments'}`,
+          {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              ...(token ? { authorization: `Bearer ${token}` } : {}),
+            },
+            body: JSON.stringify(payload),
+          },
         )
       }
-      let payload: { body: string; requestId?: string; attachments?: { contentType: string; data: string; alt: string }[] } = {
-        body: replyBody,
-      }
-      if (attachments.length > 0) {
-        const fingerprint = JSON.stringify([replyBody, attachments])
-        if (lastRequest.current?.fingerprint !== fingerprint) {
-          lastRequest.current = { fingerprint, id: newRequestId() }
-        }
-        payload = {
-          body: replyBody,
-          requestId: lastRequest.current.id,
-          attachments,
-        }
-      }
-      const response = await fetch(
-        `/api/repos/${notebookId}/issues/${pageNumber}/${replyBack ? 'reply-back' : attachments.length > 0 ? 'comments/images' : 'comments'}`,
-        {
-          method: 'POST',
-          headers: {
-            'content-type': 'application/json',
-            ...(token ? { authorization: `Bearer ${token}` } : {}),
-          },
-          body: JSON.stringify(payload),
-        },
-      )
+      let response = await send(attachments.length > 0)
+      // Without gh on the server, selection screenshots are skipped but the reply still posts.
+      if (response.status === 501 && drawingImages.length === 0) response = await send(false)
       if (!response.ok) throw new Error(await errorMessage(response))
       const result = replyBack ? ((await response.json()) as { assigned?: boolean; assignee?: string }) : null
       setNotice(
@@ -593,6 +599,7 @@ function ReplyInput({
             {textComments.map((comment, index) => (
               <section key={`${index}:${comment.selectedText}`} className="reply-text-comment">
                 <h3>Text comment</h3>
+                <p className="reply-text-comment-number">Comment {index + 1}</p>
                 <blockquote>{comment.selectedText}</blockquote>
                 <p>{comment.body}</p>
                 <img
@@ -600,8 +607,14 @@ function ReplyInput({
                   src={`data:image/png;base64,${comment.screenshot}`}
                   alt={`Screenshot for in-place comment ${index + 1}`}
                 />
+                <Button size="small" disabled={posting} onClick={() => onRemoveTextComment(index)}>
+                  Remove comment {index + 1}
+                </Button>
               </section>
             ))}
+            {textComments.length > MAX_ATTACHMENTS - (drawing?.imageCount ?? 0) && (
+              <p>Only the first {Math.max(0, MAX_ATTACHMENTS - (drawing?.imageCount ?? 0))} comments get a screenshot; the others are posted as text only. Remove comments to attach more.</p>
+            )}
             {drawing && (
               <section className="reply-text-comment">
                 <h3>Drawing</h3>
@@ -704,6 +717,7 @@ function PageView({
   const [commentDraft, setCommentDraft] = useState('')
   const [commentPopupOpen, setCommentPopupOpen] = useState(false)
   const [capturingTextComment, setCapturingTextComment] = useState(false)
+  const captureCancelled = useRef(false)
   const [textCommentCaptureError, setTextCommentCaptureError] = useState<string | null>(null)
   const pageBodyRef = useRef<HTMLDivElement>(null)
   const historySummaryRef = useRef<HTMLElement>(null)
@@ -823,6 +837,7 @@ function PageView({
       if (!selectedText) return clear()
       selectionRangeRef.current = range
       setCommentDraft('')
+      setTextCommentCaptureError(null)
       setSelection({ text: selectedText, ...placeSelection(range) })
     }
     document.addEventListener('selectionchange', handleSelectionChange)
@@ -852,9 +867,11 @@ function PageView({
     if (!selection) return
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        captureCancelled.current = true
         setSelection(null)
         setCommentDraft('')
         setCommentPopupOpen(false)
+        setTextCommentCaptureError(null)
       }
     }
     window.addEventListener('keydown', handleKeyDown)
@@ -866,9 +883,11 @@ function PageView({
     const pageBody = pageBodyRef.current
     if (!body || !selection || !range || !pageBody || capturingTextComment) return
     setTextCommentCaptureError(null)
+    captureCancelled.current = false
     setCapturingTextComment(true)
     try {
       const screenshot = await exportTextSelectionPng(pageBody, range)
+      if (captureCancelled.current) return
       setTextComments((current) => [...current, { selectedText: selection.text, body, screenshot }])
       setCommentDraft('')
       setSelection(null)
@@ -1056,7 +1075,7 @@ function PageView({
               />
               {textCommentCaptureError && <p role="alert">{textCommentCaptureError}</p>}
               <div className="text-comment-actions">
-                <Button size="small" disabled={capturingTextComment} onClick={() => { setSelection(null); setCommentDraft(''); setCommentPopupOpen(false) }}>
+                <Button size="small" disabled={capturingTextComment} onClick={() => { setSelection(null); setCommentDraft(''); setCommentPopupOpen(false); setTextCommentCaptureError(null) }}>
                   Cancel
                 </Button>
                 <Button size="small" variant="primary" disabled={!commentDraft.trim() || capturingTextComment} onClick={addTextComment}>
@@ -1079,6 +1098,7 @@ function PageView({
           setDrawingVersion((value) => value + 1)
         }}
         onClearTextComments={() => setTextComments([])}
+        onRemoveTextComment={(index) => setTextComments((current) => current.filter((_, position) => position !== index))}
       />
     </article>
   )
