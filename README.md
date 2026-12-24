@@ -29,20 +29,20 @@ The snapshot below is refreshed by an automated workflow, but it may be out of d
 - [#17 Register the GitHub App](https://github.com/pablonete/parauta/issues/17) — Awaiting owner
 - [#19 Protect \`main\` with a ruleset](https://github.com/pablonete/parauta/issues/19) — Awaiting owner
 - [#53 Attach a screenshot of what each in\-place comment points at](https://github.com/pablonete/parauta/issues/53) — Blocked
-- [#56 Numbered comments on the image](https://github.com/pablonete/parauta/issues/56) — Blocked
-- [#57 Paste a screenshot, then draw and comment on it](https://github.com/pablonete/parauta/issues/57) — Blocked
 - [#59 Summarize comments in the history panel](https://github.com/pablonete/parauta/issues/59) — Blocked
 - [#60 Plugin contract](https://github.com/pablonete/parauta/issues/60) — Blocked
 - [#61 Built\-in diagram plugin](https://github.com/pablonete/parauta/issues/61) — Blocked
-- [+5 more](https://github.com/pablonete/parauta/issues)
+- [#62 Video building block](https://github.com/pablonete/parauta/issues/62) — Blocked
+- [#63 Draw on a video frame](https://github.com/pablonete/parauta/issues/63) — Blocked
+- [+3 more](https://github.com/pablonete/parauta/issues)
 
 ### Recently deployed
 
+- [8d26203](https://github.com/pablonete/parauta/commit/8d2620351994965f7173aac0a1c9d56c939622d8) — 2026-12-24
 - [a9f48f6](https://github.com/pablonete/parauta/commit/a9f48f6a22b1db73b72c6e0e10a62613744143b4) — 2026-12-24
 - [5fcbe7b](https://github.com/pablonete/parauta/commit/5fcbe7b31b6e98f88d346ee52ebcd104fe75dd5b) — 2026-12-24
 - [de78dc6](https://github.com/pablonete/parauta/commit/de78dc6ff562360d661f76bff84e8e01b257ef06) — 2026-12-24
 - [1efe9a9](https://github.com/pablonete/parauta/commit/1efe9a9250c8a7925acddfe9b9cc7ea5133c1dbf) — 2026-12-24
-- [161c725](https://github.com/pablonete/parauta/commit/161c72570d82ff97e49ed1c62858c2eb1269c3cd) — 2026-12-24
 <!-- factory-status:end -->
 
 ## How the project is built
