@@ -276,6 +276,31 @@ test('attaches the drawing to the reply as PNGs laid out at the size each stroke
   await expect(page.getByLabel('Drawing layer').locator('polyline')).toHaveCount(0)
 })
 
+test('posts numbered comments with their text and position and pins them on the image', async ({ page }) => {
+  let posted: { body: string; attachments: { data: string }[] } | undefined
+  await page.route('**/api/repos/demo/garden-journal/issues/*/comments/images', async (route) => {
+    posted = route.request().postDataJSON()
+    await route.fulfill({ status: 201, json: { id: 8 } })
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+  await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
+  await page.getByRole('button', { name: 'Add numbered comment' }).click()
+  const layer = page.getByLabel('Drawing layer')
+  await layer.scrollIntoViewIfNeeded()
+  const box = (await layer.boundingBox())!
+  await layer.click({ position: { x: box.width / 2, y: 20 } })
+  await page.getByLabel('Comment 1').fill('Plant them here')
+  await page.getByRole('button', { name: 'Add comment' }).click()
+  await expect(page.getByTestId('drawing-pin')).toHaveText('1')
+  await page.getByRole('button', { name: 'Preview reply' }).click()
+  const preview = page.getByRole('dialog', { name: 'Preview reply' })
+  await expect(preview).toContainText('1. Plant them here (50% from left')
+  await preview.getByRole('button', { name: 'Post reply' }).click()
+  await expect.poll(() => posted?.body).toMatch(/^Numbered comments on the drawing:\n\n1\. Plant them here \(50% from left, \d+% from top\)$/)
+  expect(posted!.attachments).toHaveLength(1)
+})
+
 test('shows the comment button when a drag ends over the reply dock', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: 'Garden journal', exact: true }).click()

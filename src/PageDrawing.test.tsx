@@ -93,7 +93,7 @@ it('offers the drawing for export only while it has strokes', async () => {
   fireEvent.pointerDown(layer, { pointerId: 1, pointerType: 'pen', clientX: 10, clientY: 10 })
   fireEvent.pointerMove(layer, { pointerId: 1, pointerType: 'pen', clientX: 50, clientY: 50 })
   fireEvent.pointerUp(layer, { pointerId: 1, pointerType: 'pen' })
-  const exportPng = onExportChange.mock.lastCall![0] as () => Promise<string[]>
+  const { exportPng } = onExportChange.mock.lastCall![0] as { exportPng: () => Promise<string[]> }
   expect(await exportPng()).toEqual(['cG5n'])
   expect(vi.mocked(exportDrawingPng).mock.lastCall![1]).toMatchObject([{ width: 100, height: 100 }])
   await userEvent.click(screen.getByRole('button', { name: 'Undo stroke' }))
@@ -117,9 +117,37 @@ it('remembers the layout size each stroke was drawn at, so rotating does not mov
   draw(1)
   size(700, 200)
   draw(2)
-  await (onExportChange.mock.lastCall![0] as () => Promise<string[]>)()
+  await (onExportChange.mock.lastCall![0] as { exportPng: () => Promise<string[]> }).exportPng()
   expect(vi.mocked(exportDrawingPng).mock.lastCall![1]).toMatchObject([
     { width: 300, height: 500 },
     { width: 700, height: 200 },
   ])
+})
+
+it('pins numbered comments on the image and reports them with their positions', async () => {
+  const onExportChange = vi.fn()
+  render(<ThemeProvider><PageDrawing onExportChange={onExportChange}>Page text</PageDrawing></ThemeProvider>)
+  await userEvent.click(screen.getByRole('button', { name: 'Add numbered comment' }))
+  const layer = screen.getByLabelText('Drawing layer')
+  vi.spyOn(layer, 'getBoundingClientRect').mockReturnValue({
+    left: 0, top: 0, width: 200, height: 100, right: 200, bottom: 100, x: 0, y: 0,
+    toJSON: () => ({}),
+  })
+  fireEvent.click(layer, { clientX: 50, clientY: 25 })
+  await userEvent.type(screen.getByLabelText('Comment 1'), 'Water here')
+  await userEvent.click(screen.getByRole('button', { name: 'Add comment' }))
+  fireEvent.click(layer, { clientX: 100, clientY: 50 })
+  await userEvent.type(screen.getByLabelText('Comment 2'), 'And here')
+  await userEvent.click(screen.getByRole('button', { name: 'Add comment' }))
+  expect(screen.getAllByTestId('drawing-pin').map((pin) => pin.textContent)).toEqual(['1', '2'])
+  expect(onExportChange).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      pins: [
+        expect.objectContaining({ number: 1, text: 'Water here', x: 0.25, y: 0.25 }),
+        expect.objectContaining({ number: 2, text: 'And here', x: 0.5, y: 0.5 }),
+      ],
+    }),
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Undo comment' }))
+  expect(screen.getAllByTestId('drawing-pin')).toHaveLength(1)
 })

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { Button, Heading, Text } from '@primer/react'
-import PageDrawing from './PageDrawing'
+import PageDrawing, { type DrawingExport } from './PageDrawing'
 import {
   parseRepositoryReference,
   readAdded,
@@ -301,6 +301,16 @@ function clampReplyHeight(value: number, viewportHeight: number) {
   return Math.min(Math.max(value, REPLY_MIN_HEIGHT), max)
 }
 
+// Lists the numbered comments pinned on the drawing, with each position as a
+// percentage of the image from its top-left corner.
+function pinListing(pins: DrawingExport['pins']) {
+  if (pins.length === 0) return ''
+  const lines = pins.map(
+    ({ number, text, x, y }) => `${number}. ${text.replace(/\s*\n\s*/g, ' ')} (${Math.round(x * 100)}% from left, ${Math.round(y * 100)}% from top)`,
+  )
+  return `Numbered comments on the drawing:\n\n${lines.join('\n')}`
+}
+
 function ReplyInput({
   notebookId,
   pageNumber,
@@ -312,7 +322,7 @@ function ReplyInput({
   notebookId: string
   pageNumber: number
   textComments: TextCommentDraft[]
-  drawing: { exportPng: () => Promise<string[]> } | null
+  drawing: DrawingExport | null
   onPosted: () => void
   onClearTextComments: () => void
 }) {
@@ -444,7 +454,7 @@ function ReplyInput({
     try {
       const token = readStoredToken()
       const commentBlocks = textComments.map(({ selectedText, body }) => `${quoteText(selectedText)}\n\n${body}`)
-      const replyBody = [text.trim(), ...commentBlocks].filter(Boolean).join('\n\n')
+      const replyBody = [text.trim(), ...commentBlocks, drawing ? pinListing(drawing.pins) : ''].filter(Boolean).join('\n\n')
       let payload: { body: string; requestId?: string; attachments?: { contentType: string; data: string; alt: string }[] } = {
         body: replyBody,
       }
@@ -574,6 +584,7 @@ function ReplyInput({
               <section className="reply-text-comment">
                 <h3>Drawing</h3>
                 <p>The drawing is attached as an image over the page text.</p>
+                {drawing.pins.length > 0 && <pre className="reply-preview-text">{pinListing(drawing.pins)}</pre>}
               </section>
             )}
             </div>
@@ -661,10 +672,10 @@ function PageView({
   const [textComments, setTextComments] = useState<TextCommentDraft[]>([])
   const [selection, setSelection] = useState<{ text: string; left: number; top: number } | null>(null)
   const [drawingPage, setDrawingPage] = useState<string | number | null>(null)
-  const [drawingExport, setDrawingExport] = useState<{ exportPng: () => Promise<string[]> } | null>(null)
+  const [drawingExport, setDrawingExport] = useState<DrawingExport | null>(null)
   const [drawingVersion, setDrawingVersion] = useState(0)
   const handleExportChange = useCallback(
-    (exportPng: (() => Promise<string[]>) | null) => setDrawingExport(exportPng ? { exportPng } : null),
+    (next: DrawingExport | null) => setDrawingExport(next),
     [],
   )
   const drawing = drawingPage === (selectedCommentId ?? 'description')

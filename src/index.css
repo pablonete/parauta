@@ -447,6 +447,50 @@ body {
   pointer-events: none;
 }
 
+.drawing-layer-comment {
+  touch-action: pan-y;
+  cursor: copy;
+}
+
+.drawing-pin {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  background: #0969da;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+.pin-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.pin-form textarea {
+  min-height: 72px;
+  font: inherit;
+}
+
+.pin-form-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.pin-form-actions button {
+  min-height: 44px;
+}
+
 .text-comment-anchor {
   position: fixed;
   z-index: 30;
