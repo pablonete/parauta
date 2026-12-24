@@ -2,9 +2,9 @@
 
 Parauta is a notebook for GitHub issues, made for phones and tablets. Each repository is a notebook and each issue is a page.
 
-**Works today:** browse notebooks, recently updated issues and issue pages, in a demo with synthetic data or against your own GitHub account when self-hosted.
+**Works today:** browse notebooks, recently updated issues and issue pages, in a demo with synthetic data or against your own GitHub account when self-hosted. When self-hosted, you can also reply to an issue with a typed comment (preview, then post).
 
-**Planned:** giving feedback with typed comments, drawings and in-place annotations, plus multi-user sign-in. Follow the open issues below for what is coming.
+**Planned:** giving feedback with drawings and in-place annotations, plus multi-user sign-in. Follow the open issues below for what is coming.
 
 **Project stage:** early development. The app and its workflows are being built in public.
 
@@ -110,7 +110,7 @@ Retries never duplicate or silently truncate a comment. The comment carries a hi
 
 Known limit: completeness is judged by counting images in the comment. If someone removes an image from the posted comment on GitHub and the client then retries with the same `requestId`, the server treats the comment as incomplete, deletes it and posts it again.
 
-The app UI does not post comments yet; this is the server API.
+The app's reply box posts plain typed comments through the comments endpoint; it does not use this images API yet. Posting is unavailable in demo mode.
 
 </details>
 
