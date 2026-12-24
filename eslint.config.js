@@ -21,5 +21,31 @@ export default tseslint.config(
       ...reactHooks.configs.recommended.rules,
       'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
     },
+  },  {
+    extends: [js.configs.recommended],
+    files: ['server/**/*.js'],
+    languageOptions: {
+      ecmaVersion: 2022,
+      globals: globals.node,
+    },
+    rules: {
+      'no-unused-vars': ['error', { ignoreRestSiblings: true }],
+      // Only server/db may touch the SQLite driver; see docs/auth-and-user-model.md.
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '^(node:)?sqlite3?$|better-sqlite3',
+              message: 'Import the database driver only in server/db/.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['server/db/**/*.js'],
+    rules: { 'no-restricted-imports': 'off' },
   },
 )

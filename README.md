@@ -50,7 +50,7 @@ The loop is simple: the owner refines issues and marks ready work `Todo`; an age
 
 ## Try it locally
 
-You need Node.js 22 or later and npm. Install dependencies once:
+You need Node.js 22.13 or later (the user store uses the built-in `node:sqlite`) and npm. Install dependencies once:
 
 ```sh
 npm install

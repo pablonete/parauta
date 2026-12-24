@@ -1,6 +1,6 @@
 # Auth and user model (design)
 
-Status: proposal for epic #12. Implementation is split into #67 (SQLite user store) and #68 (GitHub App sign-in). Registering the app is the owner's manual step (#17). Nothing here is implemented yet.
+Status: proposal for epic #12. Implementation is split into #67 (SQLite user store) and #68 (GitHub App sign-in). Registering the app is the owner's manual step (#17). The SQLite store (#67) is implemented in `server/db/` and is not wired into the server yet; the rest is not implemented.
 
 ## Goals and non-goals
 
@@ -35,7 +35,7 @@ CSRF: the existing checks stay (allowed `Host`, JSON `Content-Type`, same-origin
 
 ## Per-user state model
 
-SQLite (#67), one file, accessed with a synchronous driver, with `PRAGMA foreign_keys = ON` and versioned migrations.
+SQLite (#67), one file, accessed with the built-in synchronous `node:sqlite` driver, with `PRAGMA foreign_keys = ON` and versioned migrations.
 
 | Table | Purpose | Key columns |
 | --- | --- | --- |
@@ -98,13 +98,13 @@ Layers, from strongest to weakest:
 
 ## Open questions for the owner
 
-Questions 1, 3, 4 and 6 block parts of #17 and #68 or #67 as noted; the rest can be answered later with the proposal applied by default.
+Questions 1, 3 and 4 block parts of #17 and #68 as noted; question 6 is answered; the rest can be answered later with the proposal applied by default.
 
 1. **Who may sign in?** (blocks #68) Anyone with a GitHub account who installs the app, or only an allow-list of GitHub logins or an organisation? Proposal: allow-list by default for self-hosted instances.
 2. **Keep single-user mode?** Should the `gh auth` token + shared secret mode remain after sign-in ships, or be removed?
 3. **Image comments.** (blocks #68's image path only) GitHub has no documented REST image upload; today the server runs `gh issue comment --attach`. With per-user tokens we would run `gh` with the user's token in its environment (one process per request, no shared state). Is that acceptable, or should images wait for a different mechanism?
 4. **App visibility.** (blocks #17) Should the GitHub App be public (anyone can install) or private to the owner's account?
 5. **Session lifetime.** Is 30 days sliding / 90 days absolute right?
-6. **Database driver.** (blocks #67) A native module such as `better-sqlite3` needs a build step in the Docker image; is that acceptable, or is Node's built-in `node:sqlite` preferred?
+6. **Database driver.** Answered by the owner: Node's built-in `node:sqlite` (no new dependency, no native build). It needs Node 22.13 or later.
 7. **Draft sync across devices** is optional. Include it in the first multi-user release or defer it?
 8. **Account deletion.** Is "sign out and delete my data" required for the first release?

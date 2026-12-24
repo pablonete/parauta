@@ -6,6 +6,7 @@ import http from 'node:http'
 
 import { test } from 'vitest'
 
+import { createAttachmentPoster, parseAttachments } from './attachments.js'
 import { createGitHubClient } from './github-client.js'
 import { createTokenProvider, GitHubTokenError } from './github-token.js'
 import { createServer } from './server.js'
@@ -1052,5 +1053,75 @@ test('a rate-limited lookup never falls back to a cached list and reposts', asyn
       assert.equal(store.ghCalls.length, 1)
       assert.equal(store.comments.length, 1)
     },
+  )
+})
+
+test('a rate limit on one user’s token does not block another user', async () => {
+  let current = 'token-a'
+  const seen = []
+  const fetchImpl = async (url, options) => {
+    seen.push(options.headers.authorization)
+    if (options.headers.authorization === 'Bearer token-a') {
+      return new Response('{}', { status: 429, headers: { 'retry-after': '30' } })
+    }
+    return new Response(JSON.stringify({ number: 1 }), { status: 200 })
+  }
+  const client = createGitHubClient({ tokenProvider: async () => current, fetchImpl, now: () => 0 })
+  await assert.rejects(() => client.getIssue('o', 'r', 1), { status: 429 })
+  await assert.rejects(() => client.getIssue('o', 'r', 1), { status: 429 })
+  assert.deepEqual(seen, ['Bearer token-a'], 'the limited user is blocked without calling GitHub')
+
+  current = 'token-b'
+  assert.equal((await client.getIssue('o', 'r', 1)).number, 1)
+  assert.equal(seen.at(-1), 'Bearer token-b')
+})
+
+function postersForTwoUsers() {
+  const store = fakeCommentStore()
+  const slowGh = async (args, options) => {
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    return store.runGh(args, options)
+  }
+  const github = createGitHubClient({
+    tokenProvider: async () => 'reader',
+    fetchImpl: store.fetchImpl,
+  })
+  const post = createAttachmentPoster({ github, tokenProvider: async () => 'unused', runGh: slowGh })
+  const input = {
+    owner: 'o',
+    repo: 'r',
+    number: 3,
+    body: 'Same text',
+    requestId: 'request-0001',
+    attachments: parseAttachments([{ contentType: 'image/png', data: pngBase64, alt: 'x' }]),
+  }
+  const as = (userId) => post({ ...input, userId, getToken: async () => `token-${userId}` })
+  return { store, as }
+}
+
+test('users posting with the same requestId at the same time each get their own comment', async () => {
+  const { store, as } = postersForTwoUsers()
+  const [a, b] = await Promise.all([as('a'), as('b')])
+  assert.equal(a.duplicate, false)
+  assert.equal(b.duplicate, false)
+  assert.notEqual(a.comment.id, b.comment.id)
+  assert.deepEqual(store.ghCalls.map((call) => call.token).sort(), ['token-a', 'token-b'])
+  assert.equal(store.comments.length, 2)
+
+  const retry = await as('a')
+  assert.equal(retry.duplicate, true)
+  assert.equal(retry.comment.id, a.comment.id, 'a retry never returns another user’s comment')
+  assert.equal(store.ghCalls.length, 2)
+})
+
+test('a later post by another user with the same requestId is not answered with the first user’s comment', async () => {
+  const { store, as } = postersForTwoUsers()
+  const a = await as('a')
+  const b = await as('b')
+  assert.equal(b.duplicate, false)
+  assert.notEqual(b.comment.id, a.comment.id)
+  assert.deepEqual(
+    store.ghCalls.map((call) => call.token),
+    ['token-a', 'token-b'],
   )
 })

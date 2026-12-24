@@ -32,6 +32,12 @@ export function isValidRequestId(value) {
 
 const markerPrefix = (requestId) => `<!-- parauta-request:${requestId}:`
 
+// The marker also names the user, so another user's comment with the same
+// request id is never mistaken for this user's.
+const userTag = (userId) => createHash('sha256').update(String(userId)).digest('hex').slice(0, 16)
+const markerPattern = (requestId, userId) =>
+  new RegExp(`${markerPrefix(requestId)}[0-9a-f]{16}:${userTag(userId)} -->`)
+
 // The marker holds the request id and a fingerprint of the draft, so a reused
 // id with different content is detected instead of returning the old comment.
 function fingerprint(body, attachments) {
@@ -42,8 +48,8 @@ function fingerprint(body, attachments) {
   return hash.digest('hex').slice(0, 16)
 }
 
-const markerFor = (requestId, body, attachments) =>
-  `${markerPrefix(requestId)}${fingerprint(body, attachments)} -->`
+const markerFor = (requestId, userId, body, attachments) =>
+  `${markerPrefix(requestId)}${fingerprint(body, attachments)}:${userTag(userId)} -->`
 
 const imagePattern = /!\[[^\]]*\]\([^)\s]+[^)]*\)|<img\b/g
 const countImages = (text) => text.match(imagePattern)?.length ?? 0
@@ -101,15 +107,16 @@ function defaultRunGh(args, { token, cwd }) {
 //
 // Retrying must never duplicate the comment, even when gh fails after the
 // comment was created. Every comment carries a hidden marker with the
-// client's request id: it is looked up before posting and again after a
-// failure. Calls with the same id that overlap share a single attempt.
+// client's request id and the user: it is looked up before posting and again
+// after a failure. Calls by the same user with the same id that overlap share
+// a single attempt; other users' calls never do.
 export function createAttachmentPoster({ github, tokenProvider, runGh = defaultRunGh }) {
   const inFlight = new Map()
 
-  async function findExisting(owner, repo, number, requestId) {
+  async function findExisting(owner, repo, number, requestId, userId) {
     const comments = await github.listRecentComments(owner, repo, number)
-    const prefix = markerPrefix(requestId)
-    return comments.find((comment) => comment.body.includes(prefix)) ?? null
+    const pattern = markerPattern(requestId, userId)
+    return comments.find((comment) => pattern.test(comment.body)) ?? null
   }
 
   // gh posts the comment with the images uploaded so far and then fails on
@@ -117,9 +124,9 @@ export function createAttachmentPoster({ github, tokenProvider, runGh = defaultR
   const hasAllImages = (comment, body, attachments) =>
     countImages(comment.body) >= countImages(body) + attachments.length
 
-  async function post({ owner, repo, number, body, attachments, requestId }) {
-    const marker = markerFor(requestId, body, attachments)
-    const existing = await findExisting(owner, repo, number, requestId)
+  async function post({ owner, repo, number, body, attachments, requestId, userId, getToken }) {
+    const marker = markerFor(requestId, userId, body, attachments)
+    const existing = await findExisting(owner, repo, number, requestId, userId)
     if (existing) {
       if (!existing.body.includes(marker)) {
         throw new AttachmentError(
@@ -133,7 +140,7 @@ export function createAttachmentPoster({ github, tokenProvider, runGh = defaultR
       await github.deleteComment(owner, repo, existing.id)
     }
 
-    const token = await tokenProvider()
+    const token = await getToken()
     const directory = await mkdtemp(path.join(tmpdir(), 'parauta-'))
     try {
       const bodyFile = path.join(directory, 'body.md')
@@ -164,7 +171,7 @@ export function createAttachmentPoster({ github, tokenProvider, runGh = defaultR
       // Whether gh succeeded or not, the marker tells what GitHub holds.
       let created = null
       try {
-        created = await findExisting(owner, repo, number, requestId)
+        created = await findExisting(owner, repo, number, requestId, userId)
       } catch {
         // Handled below.
       }
@@ -194,14 +201,16 @@ export function createAttachmentPoster({ github, tokenProvider, runGh = defaultR
     }
   }
 
-  return function postComment(input) {
+  // `userId` and `getToken` identify the caller; the single-user server uses
+  // one fixed id and the shared token provider.
+  return function postComment({ userId = 'local', getToken = tokenProvider, ...input }) {
     if (input.body.length > MAX_BODY_CHARS) {
       throw new AttachmentError(400, 'body is too long')
     }
-    const key = `${input.owner}/${input.repo}#${input.number}:${input.requestId}`
+    const key = `${userId}:${input.owner}/${input.repo}#${input.number}:${input.requestId}`
     const running = inFlight.get(key)
     if (running) return running
-    const promise = post(input).finally(() => inFlight.delete(key))
+    const promise = post({ ...input, userId, getToken }).finally(() => inFlight.delete(key))
     inFlight.set(key, promise)
     return promise
   }

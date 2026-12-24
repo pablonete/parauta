@@ -55,7 +55,9 @@ export function createGitHubClient({
 }) {
   // Conditional GETs: a 304 answer doesn't count against the rate limit.
   const cache = new Map()
-  let blockedUntil = 0
+  // Rate limits belong to a token (one user), so one user's limit never
+  // blocks another's requests.
+  const blockedUntilByToken = new Map()
 
   function remember(key, entry) {
     cache.delete(key)
@@ -67,10 +69,9 @@ export function createGitHubClient({
   // fallback when rate limited, and the answer isn't stored.
   async function request(method, path, body, { allowEmpty = false, fresh = false } = {}) {
     const token = await tokenProvider()
-    const cacheKey =
-      method === 'GET' && !fresh
-        ? `${createHash('sha256').update(token).digest('hex')} ${path}`
-        : null
+    const tokenHash = createHash('sha256').update(token).digest('hex')
+    const cacheKey = method === 'GET' && !fresh ? `${tokenHash} ${path}` : null
+    const blockedUntil = blockedUntilByToken.get(tokenHash) ?? 0
     const cached = cacheKey ? cache.get(cacheKey) : undefined
     if (now() < blockedUntil) {
       if (cached) return { data: cached.data, next: cached.next, last: cached.last }
@@ -100,7 +101,7 @@ export function createGitHubClient({
     }
     const wait = rateLimitWait(response, now)
     if (wait !== null) {
-      blockedUntil = now() + wait * 1000
+      blockedUntilByToken.set(tokenHash, now() + wait * 1000)
       if (cached) return { data: cached.data, next: cached.next, last: cached.last }
       throw new GitHubRateLimitError(wait)
     }
