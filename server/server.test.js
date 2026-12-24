@@ -887,6 +887,18 @@ test('a partial upload is removed instead of reported as success', async () => {
   })
 })
 
+test('reports 501 and posts nothing when gh is not installed', async () => {
+  const store = fakeCommentStore()
+  const runGh = async () => {
+    throw Object.assign(new Error('gh failed'), { code: 'ENOENT' })
+  }
+  await withApiServer({ tokenProvider: async () => 't', ...store, runGh }, async (base) => {
+    const response = await postWithImages(base, { attachments: twoImages })
+    assert.equal(response.status, 501)
+    assert.equal(store.comments.length, 0)
+  })
+})
+
 test('an incomplete comment left behind is replaced on retry', async () => {
   const partialStore = fakeCommentStore({ partial: true })
   const failingDelete = async (url, options) =>
