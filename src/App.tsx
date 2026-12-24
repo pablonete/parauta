@@ -709,20 +709,20 @@ function PageView({
     const handleSelectionChange = () => {
       if (commentPopupOpenRef.current) return
       const currentSelection = window.getSelection()
-      const selectedText = currentSelection?.toString().trim()
       const body = pageBodyRef.current
-      if (!selectedText || !currentSelection?.rangeCount || !body) {
+      const clear = () => {
         selectionRangeRef.current = null
         setSelection(null)
-        return
       }
-      const range = currentSelection.getRangeAt(0)
-      if (!body.contains(range.startContainer) || !body.contains(range.endContainer)) {
-        selectionRangeRef.current = null
-        setSelection(null)
-        return
-      }
-      selectionRangeRef.current = range.cloneRange()
+      if (!currentSelection?.rangeCount || !body) return clear()
+      const range = currentSelection.getRangeAt(0).cloneRange()
+      if (!range.intersectsNode(body)) return clear()
+      // Drags often end in the reply dock; keep only the part inside the page text.
+      if (!body.contains(range.startContainer)) range.setStart(body, 0)
+      if (!body.contains(range.endContainer)) range.setEnd(body, body.childNodes.length)
+      const selectedText = range.toString().trim()
+      if (!selectedText) return clear()
+      selectionRangeRef.current = range
       setCommentDraft('')
       setSelection({ text: selectedText, ...placeSelection(range) })
     }

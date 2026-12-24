@@ -152,6 +152,53 @@ test('comments on selected page text and adds the comment to the reply', async (
   await expect.poll(() => postedBody).toEqual({ body: '**Text comment:**\n\nPlease clarify this.' })
 })
 
+test('shows the comment button when a drag ends over the reply dock', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+  await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
+  const box = (await page.locator('.page-body').boundingBox())!
+  const dock = (await page.locator('.reply-dock').boundingBox())!
+  await page.mouse.move(box.x + 1, box.y + 4)
+  await page.mouse.down()
+  await page.mouse.move(dock.x + dock.width / 2, dock.y + 10, { steps: 8 })
+  await page.mouse.up()
+  const dragEndedInDock = await page.evaluate(() => {
+    const selection = window.getSelection()!
+    return (
+      selection.toString().trim() !== '' &&
+      !document.querySelector('.page-body')!.contains(selection.focusNode)
+    )
+  })
+  if (!dragEndedInDock) {
+    // Some browsers stop the drag at the text; force the end over the dock.
+    await page.evaluate(() => {
+      const body = document.querySelector('.page-body')!
+      const dockNode = document.querySelector('.reply-dock')!
+      window.getSelection()!.setBaseAndExtent(body, 0, dockNode, 0)
+    })
+  }
+  await expect(page.getByRole('button', { name: 'Comment on selected text' })).toBeVisible()
+  await page.getByRole('button', { name: 'Comment on selected text' }).click()
+  await expect(
+    page.getByRole('dialog', { name: 'Comment on selected text' }).getByText(/Move the seedlings/),
+  ).toBeVisible()
+})
+
+test('shows the comment button after triple-clicking the last paragraph', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+  await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
+  const box = (await page.locator('.page-body').boundingBox())!
+  await page.mouse.click(box.x + 8, box.y + 8, { clickCount: 3 })
+  // A triple click on the last paragraph extends the selection to the next block, which can be outside the page text.
+  await page.evaluate(() => {
+    const body = document.querySelector('.page-body')!
+    const dockNode = document.querySelector('.reply-dock')!
+    window.getSelection()!.setBaseAndExtent(body.firstChild!, 0, dockNode, 0)
+  })
+  await expect(page.getByRole('button', { name: 'Comment on selected text' })).toBeVisible()
+})
+
 test('keeps Cancel and Post reachable when the reply has many long comments', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
