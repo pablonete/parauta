@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { Button, Heading, Text } from '@primer/react'
+import PageDrawing from './PageDrawing'
 import {
   parseRepositoryReference,
   readAdded,
@@ -924,19 +925,18 @@ function PageView({
           </>
         )}
       </header>
-      <div
-        ref={pageBodyRef}
-        className="page-body"
-      >
-        {selectedComment ? (
-          <>
-            <p className="page-comment-author">Comment by {selectedComment.author ?? 'Unknown author'}</p>
-            {selectedComment.body || 'No comment text.'}
-          </>
-        ) : (
-          page.body?.trim() || 'No description.'
-        )}
-      </div>
+      <PageDrawing key={selectedCommentId ?? 'description'}>
+        <div ref={pageBodyRef} className="page-body">
+          {selectedComment ? (
+            <>
+              <p className="page-comment-author">Comment by {selectedComment.author ?? 'Unknown author'}</p>
+              {selectedComment.body || 'No comment text.'}
+            </>
+          ) : (
+            page.body?.trim() || 'No description.'
+          )}
+        </div>
+      </PageDrawing>
       {selection && (
         <div className="text-comment-anchor" style={{ left: selection.left, top: selection.top }}>
           {!commentPopupOpen && (
