@@ -20,7 +20,7 @@ The snapshot below is refreshed by an automated workflow, but it may be out of d
 
 ### In progress
 
-- No issues are currently in progress.
+- [#51 Comment on selected text](https://github.com/pablonete/parauta/issues/51) — In progress
 
 ### Blocked or awaiting owner action
 
@@ -34,11 +34,11 @@ The snapshot below is refreshed by an automated workflow, but it may be out of d
 - [#56 Numbered comments on the image](https://github.com/pablonete/parauta/issues/56) — Blocked
 - [#57 Paste a screenshot, then draw and comment on it](https://github.com/pablonete/parauta/issues/57) — Blocked
 - [#59 Summarize comments in the history panel](https://github.com/pablonete/parauta/issues/59) — Blocked
-- [+8 more](https://github.com/pablonete/parauta/issues)
+- [+7 more](https://github.com/pablonete/parauta/issues)
 
 ### Recently deployed
 
-- No successful deployments recorded yet.
+- [a92a710](https://github.com/pablonete/parauta/commit/a92a710368fbf3d8fea3b247df078af395251fa4) — 2026-12-24
 <!-- factory-status:end -->
 
 ## How the project is built
