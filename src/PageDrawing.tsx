@@ -71,10 +71,22 @@ export default function PageDrawing({
   }, [hasContent, hasStrokes, pinsKey, pinImagesKey, imageCount, exportPng, onExportChange])
   useEffect(() => () => onExportChange?.(null), [onExportChange])
   const formRef = useRef<HTMLTextAreaElement>(null)
+  const formBoxRef = useRef<HTMLDivElement>(null)
   const formOpen = pending !== null
+  const pendingX = pending?.x
+  const pendingY = pending?.y
   useEffect(() => {
     if (formOpen) formRef.current?.focus({ preventScroll: true })
   }, [formOpen])
+  // The form is fixed above the reply dock, so scroll the pin clear of it
+  useEffect(() => {
+    const form = formBoxRef.current
+    const pin = pageRef.current?.querySelector('[data-pending="true"]')
+    if (!form || !pin) return
+    const { top, bottom } = pin.getBoundingClientRect()
+    const margin = 48
+    if (top < margin || bottom + margin > form.getBoundingClientRect().top) window.scrollBy(0, top - margin)
+  }, [pendingX, pendingY])
   const scrollTouches = useRef(new Map<number, number>())
 
   const point = (event: PointerEvent<SVGSVGElement>): Point => {
@@ -154,7 +166,7 @@ export default function PageDrawing({
         </Button>
       </div>
       {pending && (
-        <div className="pin-form" role="group" aria-label="New numbered comment">
+        <div className="pin-form" ref={formBoxRef} role="group" aria-label="New numbered comment">
           <label htmlFor="pin-comment-text">Comment {pins.length + 1}</label>
           <textarea
             id="pin-comment-text"
@@ -205,6 +217,7 @@ export default function PageDrawing({
             key={pin.number}
             className="drawing-pin"
             data-testid="drawing-pin"
+            data-pending={pin.number === pins.length + 1 && pending !== null ? 'true' : undefined}
             style={{ left: `${pin.x * 100}%`, top: `${pin.y * 100}%` }}
           >
             {pin.number}

@@ -325,6 +325,34 @@ test('posts a typed comment that was not added yet, and keeps its text when the 
   await expect.poll(() => posted?.body).toMatch(/1\. Not added yet \(50% from left/)
 })
 
+test('keeps both the comment form and its pin on screen on a long page', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+  await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
+  await page.getByRole('button', { name: 'Add numbered comment' }).click()
+  await page.locator('.drawing-page').evaluate((element) => { element.style.minHeight = '3000px' })
+  const layer = page.getByLabel('Drawing layer')
+  await layer.scrollIntoViewIfNeeded()
+  await page.evaluate(() => window.scrollBy(0, 1200))
+  const viewport = page.viewportSize()!
+  const dock = (await page.locator('.reply-dock').boundingBox())!
+  // Tap low in the visible part of the page, where the form would cover it if it were not moved
+  await page.mouse.click(viewport.width / 2, dock.y - 20)
+  const form = page.getByRole('group', { name: 'New numbered comment' })
+  await expect(form).toBeVisible()
+  await page.getByLabel('Comment 1').pressSequentially('abc')
+  const pinBox = (await page.getByTestId('drawing-pin').boundingBox())!
+  const formBox = (await form.boundingBox())!
+  expect(pinBox.y).toBeGreaterThanOrEqual(0)
+  expect(pinBox.y + pinBox.height).toBeLessThanOrEqual(formBox.y)
+  expect(formBox.y).toBeGreaterThanOrEqual(0)
+  expect(formBox.y + formBox.height).toBeLessThanOrEqual(dock.y)
+  await page.getByRole('button', { name: 'Add comment' }).click()
+  const added = (await page.getByTestId('drawing-pin').boundingBox())!
+  expect(added.y).toBeGreaterThanOrEqual(0)
+  expect(added.y + added.height).toBeLessThanOrEqual(viewport.height)
+})
+
 test('keeps the pin of a comment that is still empty out of the exported page text', async ({ page }) => {
   const exportDark = async (withEmptyPin: boolean) => {
     let posted: { attachments: { data: string }[] } | undefined
