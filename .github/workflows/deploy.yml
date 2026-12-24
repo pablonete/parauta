@@ -69,6 +69,14 @@ jobs:
             if [ "$relation" = "behind" ] || [ "$relation" = "identical" ]; then
               echo "Target is not newer than the deployed commit; skipping."
               deploy=false
+            elif [ "$relation" = "ahead" ]; then
+              # README-only changes (e.g. the factory-status bot PR) ship nothing; deploying
+              # them would record a deployment that makes the README stale again.
+              other=$(gh api "repos/$GITHUB_REPOSITORY/compare/$last...$TARGET_SHA" --jq '[.files[].filename | select(. != "README.md")] | length')
+              if [ "$other" = "0" ]; then
+                echo "Only README.md changed since the deployed commit; skipping."
+                deploy=false
+              fi
             fi
           fi
           echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
