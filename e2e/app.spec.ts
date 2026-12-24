@@ -901,3 +901,23 @@ test('pasting text and an image together into the reply keeps the text and the p
   await expect(page.getByRole('img', { name: 'Pasted screenshot to annotate' })).toHaveCount(0)
   await expect(page.getByLabel('Drawing layer')).toBeVisible()
 })
+
+test('renders a diagram on a page of a diagram repository', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Trip planner', exact: true }).click()
+  await page.getByRole('button', { name: 'Sketch the coastal route' }).click()
+  const diagram = page.getByRole('img', { name: /^Diagram:/ })
+  await expect(diagram).toBeVisible()
+  await expect(page.locator('.page-body')).toContainText('Draw the route and mark viewpoints')
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
+  expect(overflow).toBe(false)
+
+  await page.getByRole('button', { name: 'Add numbered comment' }).click()
+  const layer = page.getByLabel('Drawing layer')
+  const box = (await diagram.boundingBox())!
+  const layerBox = (await layer.boundingBox())!
+  await layer.click({ position: { x: box.x - layerBox.x + box.width / 2, y: box.y - layerBox.y + box.height / 2 } })
+  await page.getByLabel('Comment 1').fill('Add a ferry here')
+  await page.getByRole('button', { name: 'Add comment' }).click()
+  await expect(page.getByTestId('drawing-pin')).toHaveText('1')
+})

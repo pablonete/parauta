@@ -74,3 +74,11 @@ test('comments panel', async ({ page }) => {
   await expect(page.getByRole('dialog', { name: 'Comments panel' })).toBeVisible()
   await expect(page).toHaveScreenshot('comments-panel.png')
 })
+
+test('diagram page', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Trip planner', exact: true }).click()
+  await page.getByRole('button', { name: 'Sketch the coastal route' }).click()
+  await expect(page.getByRole('img', { name: /^Diagram:/ })).toBeVisible()
+  await expect(page).toHaveScreenshot('diagram-page.png', { fullPage: true })
+})
