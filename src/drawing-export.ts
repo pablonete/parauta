@@ -57,6 +57,7 @@ async function renderLayout(page: HTMLElement, width: number, height: number, st
   const host = document.createElement('div')
   host.style.cssText = `position:absolute;left:-100000px;top:0;visibility:hidden;pointer-events:none;width:${width}px`
   const copy = page.cloneNode(true) as HTMLElement
+  copy.querySelectorAll('.drawing-pin').forEach((element) => element.remove())
   copy.querySelectorAll('svg, [id]').forEach((element) => element.removeAttribute('id'))
   host.append(copy)
   page.parentElement!.append(host)
@@ -114,6 +115,19 @@ async function renderLayout(page: HTMLElement, width: number, height: number, st
     binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000))
   }
   return btoa(binary)
+}
+
+// Which exported image (1-based) each pin lands in, in the order exportDrawingPng
+// produces them: strokes' layouts first, then layouts only pins have.
+export function imageIndexes(strokes: Stroke[], pins: Pin[]): { pinImages: number[]; imageCount: number } {
+  const keys: string[] = []
+  const indexOf = ({ width, height }: { width: number; height: number }) => {
+    const key = `${width}x${height}`
+    if (!keys.includes(key)) keys.push(key)
+    return keys.indexOf(key) + 1
+  }
+  strokes.forEach(indexOf)
+  return { pinImages: pins.map(indexOf), imageCount: keys.length }
 }
 
 // Returns base64 PNGs of the page text with the strokes and numbered pins on top. Each stroke

@@ -7,7 +7,10 @@ afterEach(cleanup)
 import PageDrawing from './PageDrawing'
 import { exportDrawingPng } from './drawing-export'
 
-vi.mock('./drawing-export', () => ({ exportDrawingPng: vi.fn(async () => ['cG5n']) }))
+vi.mock('./drawing-export', async (importActual) => ({
+  ...(await importActual<typeof import('./drawing-export')>()),
+  exportDrawingPng: vi.fn(async () => ['cG5n']),
+}))
 
 it('draws with a pen while finger gestures scroll, and can undo the stroke', async () => {
   const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
@@ -150,4 +153,24 @@ it('pins numbered comments on the image and reports them with their positions', 
   )
   await userEvent.click(screen.getByRole('button', { name: 'Undo comment' }))
   expect(screen.getAllByTestId('drawing-pin')).toHaveLength(1)
+})
+
+it('keeps typed comment text when the image is tapped again and includes an unadded comment in the export', async () => {
+  const onExportChange = vi.fn()
+  render(<ThemeProvider><PageDrawing onExportChange={onExportChange}>Page text</PageDrawing></ThemeProvider>)
+  await userEvent.click(screen.getByRole('button', { name: 'Add numbered comment' }))
+  const layer = screen.getByLabelText('Drawing layer')
+  vi.spyOn(layer, 'getBoundingClientRect').mockReturnValue({
+    left: 0, top: 0, width: 200, height: 100, right: 200, bottom: 100, x: 0, y: 0,
+    toJSON: () => ({}),
+  })
+  fireEvent.click(layer, { clientX: 50, clientY: 25 })
+  await userEvent.type(screen.getByLabelText('Comment 1'), 'Water here')
+  fireEvent.click(layer, { clientX: 100, clientY: 50 })
+  expect(screen.getByLabelText('Comment 1')).toHaveValue('Water here')
+  expect(onExportChange).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      pins: [expect.objectContaining({ number: 1, text: 'Water here', x: 0.5, y: 0.5 })],
+    }),
+  )
 })

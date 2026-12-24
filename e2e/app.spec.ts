@@ -301,6 +301,94 @@ test('posts numbered comments with their text and position and pins them on the 
   expect(posted!.attachments).toHaveLength(1)
 })
 
+test('posts a typed comment that was not added yet, and keeps its text when the image is tapped again', async ({ page }) => {
+  let posted: { body: string; attachments: { data: string }[] } | undefined
+  await page.route('**/api/repos/demo/garden-journal/issues/*/comments/images', async (route) => {
+    posted = route.request().postDataJSON()
+    await route.fulfill({ status: 201, json: { id: 8 } })
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+  await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
+  await page.getByRole('button', { name: 'Add numbered comment' }).click()
+  const layer = page.getByLabel('Drawing layer')
+  await layer.scrollIntoViewIfNeeded()
+  const box = (await layer.boundingBox())!
+  await layer.click({ position: { x: box.width / 3, y: 20 } })
+  await page.getByLabel('Comment 1').fill('Not added yet')
+  await layer.scrollIntoViewIfNeeded()
+  await layer.click({ position: { x: box.width / 2, y: 20 } })
+  await expect(page.getByLabel('Comment 1')).toHaveValue('Not added yet')
+  await expect(page.getByText('Feedback in this reply: 1 numbered comment')).toBeVisible()
+  await page.getByRole('button', { name: 'Preview reply' }).click()
+  await page.getByRole('dialog', { name: 'Preview reply' }).getByRole('button', { name: 'Post reply' }).click()
+  await expect.poll(() => posted?.body).toMatch(/1\. Not added yet \(50% from left/)
+})
+
+test('keeps the pin of a comment that is still empty out of the exported page text', async ({ page }) => {
+  const exportDark = async (withEmptyPin: boolean) => {
+    let posted: { attachments: { data: string }[] } | undefined
+    await page.route('**/api/repos/demo/garden-journal/issues/*/comments/images', async (route) => {
+      posted = route.request().postDataJSON()
+      await route.fulfill({ status: 201, json: { id: 8 } })
+    })
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+    await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
+    const layer = page.getByLabel('Drawing layer')
+    await page.getByRole('button', { name: 'Draw with finger' }).click()
+    await layer.scrollIntoViewIfNeeded()
+    await layer.evaluate((element) => {
+      const rect = element.getBoundingClientRect()
+      for (const [type, x, y] of [['pointerdown', 5, 5], ['pointermove', 10, 8], ['pointerup', 10, 8]] as const) {
+        element.dispatchEvent(new PointerEvent(type, {
+          bubbles: true, pointerId: 31, pointerType: 'touch', clientX: rect.left + x, clientY: rect.top + y,
+        }))
+      }
+    })
+    if (withEmptyPin) {
+      await page.getByRole('button', { name: 'Add numbered comment' }).click()
+      // Over the first text, where a stray digit would damage it
+      const spot = await layer.evaluate((element) => {
+        const page = element.parentElement!
+        const walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT)
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (!node.textContent?.trim()) continue
+          const range = document.createRange()
+          range.selectNodeContents(node)
+          const rect = range.getBoundingClientRect()
+          const layerRect = element.getBoundingClientRect()
+          return { x: rect.left + 8 - layerRect.left, y: rect.top + rect.height / 2 - layerRect.top }
+        }
+        return { x: 40, y: 20 }
+      })
+      await layer.click({ position: spot })
+      await expect(page.getByTestId('drawing-pin')).toHaveText('1')
+    }
+    await page.getByRole('button', { name: 'Preview reply' }).click()
+    await page.getByRole('dialog', { name: 'Preview reply' }).getByRole('button', { name: 'Post reply' }).click()
+    await expect.poll(() => posted?.attachments.length).toBe(1)
+    return page.evaluate(async (data) => {
+      const image = new Image()
+      await new Promise((resolve) => { image.onload = resolve; image.src = `data:image/png;base64,${data}` })
+      const canvas = document.createElement('canvas')
+      canvas.width = image.width
+      canvas.height = image.height
+      const context = canvas.getContext('2d')!
+      context.drawImage(image, 0, 0)
+      const { data: pixels } = context.getImageData(0, 0, canvas.width, canvas.height)
+      let dark = 0
+      for (let index = 0; index < pixels.length; index += 4) {
+        if (pixels[index] < 100 && pixels[index + 1] < 100 && pixels[index + 2] < 100) dark++
+      }
+      return dark
+    }, posted!.attachments[0].data)
+  }
+  const plain = await exportDark(false)
+  await page.unroute('**/api/repos/demo/garden-journal/issues/*/comments/images')
+  expect(await exportDark(true)).toBe(plain)
+})
+
 test('shows the comment button when a drag ends over the reply dock', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: 'Garden journal', exact: true }).click()

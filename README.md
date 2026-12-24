@@ -4,7 +4,7 @@ Parauta is a notebook for GitHub issues, made for phones and tablets. Each repos
 
 **Works today:** browse notebooks, recently updated issues and issue pages, in a demo with synthetic data or against your own GitHub account when self-hosted, and draw on a page with a pen or a finger in a temporary layer (drawings are discarded when leaving the page or changing history; a drawing is attached to your reply as a PNG over the page text, as it looked when you posted; *Add numbered comment* pins numbered comments on the image, and the reply lists each number with its text and position). When self-hosted, you can also reply to an issue with a typed comment (preview, then post); you can also select text on a page and add a comment on it, which goes into the reply as the quoted text followed by your comment; a counter such as *1 💬* next to the preview button shows how much feedback the reply carries. If the issue was assigned to someone else before it reached you, *Reply back* is the default: it posts your reply and assigns the issue back to that person; the dropdown next to it lets you post a plain *Reply* instead.
 
-**Planned:** annotations placed directly on the page image beyond numbered pins (text comments and numbered comments already work), plus multi-user sign-in. Follow the open issues below for what is coming.
+**Planned:** other ways to annotate the page image, such as highlights or shapes (drawing, text comments and numbered comments already work), plus multi-user sign-in. Follow the open issues below for what is coming.
 
 **Project stage:** early development. The app and its workflows are being built in public.
 

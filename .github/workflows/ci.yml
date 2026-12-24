@@ -31,12 +31,6 @@ jobs:
           path: playwright-report/results.json
           if-no-files-found: ignore
           retention-days: 7
-      - name: TEMP upload actual screenshots
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: temp-actuals
-          path: test-results/**/*-actual.png
 
   track-flaky-tests:
     # Not a required check. Kept separate so test and install code never sees an issues-write token.

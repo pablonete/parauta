@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { Button } from '@primer/react'
-import { exportDrawingPng, type Pin, type Stroke } from './drawing-export'
+import { exportDrawingPng, imageIndexes, type Pin, type Stroke } from './drawing-export'
 
 type Point = Stroke['points'][number]
 
 type Mode = 'read' | 'pen' | 'finger' | 'comment'
 
-export type DrawingExport = { exportPng: () => Promise<string[]>; pins: Pin[] }
+export type DrawingExport = {
+  exportPng: () => Promise<string[]>
+  pins: (Pin & { image: number })[]
+  imageCount: number
+  hasStrokes: boolean
+}
 
 export default function PageDrawing({
   children,
@@ -32,19 +37,44 @@ export default function PageDrawing({
   const [pins, setPins] = useState<Pin[]>([])
   const [pending, setPending] = useState<Omit<Pin, 'number' | 'text'> | null>(null)
   const [pendingText, setPendingText] = useState('')
+  // A comment whose text is typed but not yet added still counts, so it is never dropped
+  const allPins: Pin[] =
+    pending && pendingText.trim()
+      ? [...pins, { ...pending, number: pins.length + 1, text: pendingText.trim() }]
+      : pins
   const pinsRef = useRef<Pin[]>([])
   useEffect(() => {
-    pinsRef.current = pins
-  }, [pins])
+    pinsRef.current = allPins
+  })
   const exportPng = useCallback(
     () => exportDrawingPng(pageRef.current!, strokesRef.current, pinsRef.current),
     [],
   )
-  const hasContent = strokes.length > 0 || pins.length > 0
+  const hasContent = strokes.length > 0 || allPins.length > 0
+  const hasStrokes = strokes.length > 0
+  const { pinImages, imageCount } = imageIndexes(strokes, allPins)
+  const pinImagesKey = pinImages.join()
+  const pinsKey = JSON.stringify(allPins)
   useEffect(() => {
-    onExportChange?.(hasContent ? { exportPng, pins } : null)
-    return () => onExportChange?.(null)
-  }, [hasContent, pins, exportPng, onExportChange])
+    if (!hasContent) {
+      onExportChange?.(null)
+      return
+    }
+    const current: Pin[] = JSON.parse(pinsKey)
+    const images = pinImagesKey.split(',').map(Number)
+    onExportChange?.({
+      exportPng,
+      pins: current.map((pin, index) => ({ ...pin, image: images[index] || 1 })),
+      imageCount,
+      hasStrokes,
+    })
+  }, [hasContent, hasStrokes, pinsKey, pinImagesKey, imageCount, exportPng, onExportChange])
+  useEffect(() => () => onExportChange?.(null), [onExportChange])
+  const formRef = useRef<HTMLTextAreaElement>(null)
+  const formOpen = pending !== null
+  useEffect(() => {
+    if (formOpen) formRef.current?.focus({ preventScroll: true })
+  }, [formOpen])
   const scrollTouches = useRef(new Map<number, number>())
 
   const point = (event: PointerEvent<SVGSVGElement>): Point => {
@@ -58,7 +88,6 @@ export default function PageDrawing({
     if (mode !== 'comment') return
     const rect = event.currentTarget.getBoundingClientRect()
     if (rect.width <= 0 || rect.height <= 0) return
-    setPendingText('')
     setPending({
       x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
       y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)),
@@ -70,6 +99,7 @@ export default function PageDrawing({
     if (!pending || !pendingText.trim()) return
     setPins((current) => [...current, { ...pending, number: current.length + 1, text: pendingText.trim() }])
     setPending(null)
+    setPendingText('')
   }
   const start = (event: PointerEvent<SVGSVGElement>) => {
     if (mode === 'comment') return
@@ -128,12 +158,12 @@ export default function PageDrawing({
           <label htmlFor="pin-comment-text">Comment {pins.length + 1}</label>
           <textarea
             id="pin-comment-text"
-            autoFocus
+            ref={formRef}
             value={pendingText}
             onChange={(event) => setPendingText(event.target.value)}
           />
           <div className="pin-form-actions">
-            <Button onClick={() => setPending(null)}>Cancel</Button>
+            <Button onClick={() => { setPending(null); setPendingText('') }}>Cancel</Button>
             <Button variant="primary" disabled={!pendingText.trim()} onClick={addPin}>Add comment</Button>
           </div>
         </div>
