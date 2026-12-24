@@ -147,9 +147,11 @@ test('comments on selected page text and adds the comment to the reply', async (
   await page.getByRole('button', { name: 'Preview reply' }).click()
   const preview = page.getByRole('dialog', { name: 'Preview reply' })
   await expect(preview.getByRole('heading', { name: 'Text comment' })).toBeVisible()
-  await expect(preview.getByText(selectedText)).toHaveCount(0)
+  await expect(preview.locator('blockquote')).toContainText(selectedText.split('\n')[0])
   await preview.getByRole('button', { name: 'Post reply' }).click()
-  await expect.poll(() => postedBody).toEqual({ body: '**Text comment:**\n\nPlease clarify this.' })
+  await expect.poll(() => postedBody).toEqual({
+    body: `${selectedText.split(/\r?\n/).map((line) => (line.trim() ? `> ${line}` : '>')).join('\n')}\n\nPlease clarify this.`,
+  })
 })
 
 test('shows the comment button when a drag ends over the reply dock', async ({ page }) => {

@@ -26,6 +26,13 @@ export interface Page {
   updatedAt: string
 }
 
+function quoteText(text: string) {
+  return text
+    .split(/\r?\n/)
+    .map((line) => (line.trim() ? `> ${line}` : '>'))
+    .join('\n')
+}
+
 export interface PageComment {
   id: number
   body: string
@@ -425,7 +432,7 @@ function ReplyInput({
     setMenuOpen(false)
     try {
       const token = readStoredToken()
-      const commentBlocks = textComments.map(({ body }) => `**Text comment:**\n\n${body}`)
+      const commentBlocks = textComments.map(({ selectedText, body }) => `${quoteText(selectedText)}\n\n${body}`)
       const replyBody = [text.trim(), ...commentBlocks].filter(Boolean).join('\n\n')
       const response = await fetch(
         `/api/repos/${notebookId}/issues/${pageNumber}/${replyBack ? 'reply-back' : 'comments'}`,
@@ -524,6 +531,7 @@ function ReplyInput({
             {textComments.map((comment, index) => (
               <section key={`${index}:${comment.selectedText}`} className="reply-text-comment">
                 <h3>Text comment</h3>
+                <blockquote>{comment.selectedText}</blockquote>
                 <p>{comment.body}</p>
               </section>
             ))}
@@ -720,6 +728,12 @@ function PageView({
       // Drags often end in the reply dock; keep only the part inside the page text.
       if (!body.contains(range.startContainer)) range.setStart(body, 0)
       if (!body.contains(range.endContainer)) range.setEnd(body, body.childNodes.length)
+      // The author line of a history comment is not part of the commented text.
+      const authorLine = body.querySelector('.page-comment-author')
+      if (authorLine && range.intersectsNode(authorLine)) {
+        if (range.comparePoint(authorLine, authorLine.childNodes.length) > 0) return clear()
+        range.setStartAfter(authorLine)
+      }
       const selectedText = range.toString().trim()
       if (!selectedText) return clear()
       selectionRangeRef.current = range

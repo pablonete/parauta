@@ -471,6 +471,14 @@ body {
   font-size: 15px;
 }
 
+.reply-text-comment blockquote {
+  margin: 0 0 8px;
+  padding-left: 10px;
+  border-left: 3px solid #d1d9e0;
+  color: #59636e;
+  white-space: pre-wrap;
+}
+
 .reply-text-comment p {
   margin: 0;
   white-space: pre-wrap;

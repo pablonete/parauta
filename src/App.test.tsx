@@ -257,7 +257,7 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { name: 'Notebooks' })).toBeInTheDocument()
   })
 
-  it('adds a comment on selected page text to the reply without quoting it', async () => {
+  it('adds a comment on selected page text to the reply, quoting the selected text', async () => {
     const jsonHeaders = new Headers({ 'content-type': 'application/json' })
     const posted: string[] = []
     vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
@@ -308,11 +308,45 @@ describe('App', () => {
     expect(within(preview).getByText('General reply.')).toBeInTheDocument()
     expect(within(preview).getByRole('heading', { name: 'Text comment' })).toBeInTheDocument()
     expect(within(preview).getByText('Clarify this sentence.')).toBeInTheDocument()
-    expect(within(preview).queryByText('Selected page text.')).not.toBeInTheDocument()
+    expect(within(preview).getByText('Selected page text.')).toBeInTheDocument()
     await userEvent.click(within(preview).getByRole('button', { name: 'Post reply' }))
     await waitFor(() =>
-      expect(posted).toEqual(['General reply.\n\n**Text comment:**\n\nClarify this sentence.']),
+      expect(posted).toEqual(['General reply.\n\n> Selected page text.\n\nClarify this sentence.']),
     )
+  })
+
+  it('leaves the author line out of text selected in a history comment', async () => {
+    const jsonHeaders = new Headers({ 'content-type': 'application/json' })
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const data: Record<string, unknown> = {
+        '/api/notebooks': [{ id: 'demo/a', name: 'Alpha', description: null, issueCount: 1 }],
+        '/api/notebooks/demo/a/issues': [
+          { number: 2, title: 'Newer', state: 'open', body: 'Page text.', labels: [], assignee: null, updatedAt: '2026-02-01T00:00:00Z' },
+        ],
+        '/api/notebooks/demo/a/issues/2/comments': [
+          { id: 7, author: 'rosa', body: 'Earlier remark.', createdAt: '2026-02-01T00:00:00Z' },
+        ],
+      }
+      return { ok: true, status: 200, headers: jsonHeaders, json: async () => data[url] ?? { assignee: null } }
+    }))
+    renderApp()
+    await userEvent.click(await screen.findByRole('button', { name: 'Alpha' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Newer' }))
+    await userEvent.click(await screen.findByRole('button', { name: /rosa/ }))
+    const pageBody = screen.getByText('Comment by rosa').closest('.page-body')!
+    const range = document.createRange()
+    range.selectNodeContents(pageBody)
+    Range.prototype.getBoundingClientRect = () =>
+      ({ left: 12, right: 100, top: 20, bottom: 40 }) as DOMRect
+    const selection = window.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+    await act(async () => { document.dispatchEvent(new Event('selectionchange')) })
+
+    await userEvent.click(screen.getByRole('button', { name: 'Comment on selected text' }))
+    const popup = screen.getByRole('dialog', { name: 'Comment on selected text' })
+    expect(within(popup).getByText('Earlier remark.')).toBeInTheDocument()
+    expect(within(popup).queryByText(/Comment by rosa/)).not.toBeInTheDocument()
   })
 
   it('previews a reply before posting it as an issue comment', async () => {
