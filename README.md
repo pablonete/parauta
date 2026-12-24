@@ -20,22 +20,21 @@ The snapshot below is refreshed by an automated workflow, but it may be out of d
 
 ### In progress
 
-- [#21 Show the factory's state in the README](https://github.com/pablonete/parauta/issues/21) — In review
-- [#23 Add unit tests](https://github.com/pablonete/parauta/issues/23) — In progress
+- No issues are currently in progress.
 
 ### Blocked or awaiting owner action
 
-- [#15 Install the self\-hosted instance on the owner's server](https://github.com/pablonete/parauta/issues/15) — Blocked
-- [#16 Create an AI model deployment and provide its credentials](https://github.com/pablonete/parauta/issues/16) — Blocked
-- [#17 Register the GitHub App](https://github.com/pablonete/parauta/issues/17) — Blocked
+- [#15 Install the self\-hosted instance on the owner's server](https://github.com/pablonete/parauta/issues/15) — Awaiting owner
+- [#16 Create an AI model deployment and provide its credentials](https://github.com/pablonete/parauta/issues/16) — Awaiting owner
+- [#17 Register the GitHub App](https://github.com/pablonete/parauta/issues/17) — Awaiting owner
 - [#19 Protect \`main\` with a ruleset](https://github.com/pablonete/parauta/issues/19) — Awaiting owner
-- [#27 Reviewers attach phone and tablet screenshots](https://github.com/pablonete/parauta/issues/27) — Blocked
-- [#30 Deploy the sample instance from \`main\`](https://github.com/pablonete/parauta/issues/30) — Blocked
-- [#31 Health check and automatic rollback](https://github.com/pablonete/parauta/issues/31) — Blocked
-- [#32 Test PRs on top of the ones merging ahead of them](https://github.com/pablonete/parauta/issues/32) — Blocked
-- [#33 Publish a versioned release artifact](https://github.com/pablonete/parauta/issues/33) — Blocked
-- [#34 Generic self\-hosting guide and install script](https://github.com/pablonete/parauta/issues/34) — Blocked
-- [+32 more](https://github.com/pablonete/parauta/issues)
+- [#52 Quote commented text in the reply](https://github.com/pablonete/parauta/issues/52) — Blocked
+- [#53 Attach a screenshot of what each in\-place comment points at](https://github.com/pablonete/parauta/issues/53) — Blocked
+- [#55 Attach the drawing to the reply](https://github.com/pablonete/parauta/issues/55) — Blocked
+- [#56 Numbered comments on the image](https://github.com/pablonete/parauta/issues/56) — Blocked
+- [#57 Paste a screenshot, then draw and comment on it](https://github.com/pablonete/parauta/issues/57) — Blocked
+- [#59 Summarize comments in the history panel](https://github.com/pablonete/parauta/issues/59) — Blocked
+- [+8 more](https://github.com/pablonete/parauta/issues)
 
 ### Recently deployed
 
