@@ -4,8 +4,14 @@ import { Button } from '@primer/react'
 type Point = { x: number; y: number }
 type Stroke = Point[]
 
-export default function PageDrawing({ children }: { children: ReactNode }) {
-  const [mode, setMode] = useState<'read' | 'pen' | 'finger'>('read')
+type Mode = 'read' | 'pen' | 'finger'
+
+export default function PageDrawing({ children, onModeChange }: { children: ReactNode; onModeChange?: (mode: Mode) => void }) {
+  const [mode, setModeState] = useState<Mode>('read')
+  const setMode = (next: Mode) => {
+    setModeState(next)
+    onModeChange?.(next)
+  }
   const [strokes, setStrokes] = useState<Stroke[]>([])
   const activeStroke = useRef<number | null>(null)
   const scrollTouches = useRef(new Map<number, number>())
@@ -19,9 +25,11 @@ export default function PageDrawing({ children }: { children: ReactNode }) {
   }
   const start = (event: PointerEvent<SVGSVGElement>) => {
     if (event.pointerType === 'touch' && mode === 'pen') {
+      if (activeStroke.current !== null) return
       scrollTouches.current.set(event.pointerId, event.clientY)
     } else if (activeStroke.current === null && (event.pointerType !== 'touch' || mode === 'finger')) {
       activeStroke.current = event.pointerId
+      scrollTouches.current.clear()
       const firstPoint = point(event)
       setStrokes((current) => [...current, [firstPoint]])
     } else return
@@ -31,7 +39,8 @@ export default function PageDrawing({ children }: { children: ReactNode }) {
     const previousY = scrollTouches.current.get(event.pointerId)
     if (previousY !== undefined) {
       scrollTouches.current.set(event.pointerId, event.clientY)
-      window.scrollBy(0, previousY - event.clientY)
+      // Only the first touch scrolls, so extra fingers don't multiply the speed
+      if (scrollTouches.current.keys().next().value === event.pointerId) window.scrollBy(0, previousY - event.clientY)
     } else if (activeStroke.current === event.pointerId) {
       const next = point(event)
       setStrokes((current) => current.map((stroke, index) =>
@@ -50,7 +59,13 @@ export default function PageDrawing({ children }: { children: ReactNode }) {
         <Button aria-pressed={mode === 'read'} onClick={() => setMode('read')}>Read</Button>
         <Button aria-pressed={mode === 'pen'} onClick={() => setMode('pen')}>Draw with pen</Button>
         <Button aria-pressed={mode === 'finger'} onClick={() => setMode('finger')}>Draw with finger</Button>
-        <Button disabled={strokes.length === 0} onClick={() => setStrokes((current) => current.slice(0, -1))}>
+        <Button
+          disabled={strokes.length === 0}
+          onClick={() => {
+            activeStroke.current = null
+            setStrokes((current) => current.slice(0, -1))
+          }}
+        >
           Undo stroke
         </Button>
       </div>

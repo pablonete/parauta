@@ -1,7 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ThemeProvider } from '@primer/react'
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
+
+afterEach(cleanup)
 import PageDrawing from './PageDrawing'
 
 it('draws with a pen while finger gestures scroll, and can undo the stroke', async () => {
@@ -24,5 +26,53 @@ it('draws with a pen while finger gestures scroll, and can undo the stroke', asy
   expect(layer.querySelectorAll('polyline')).toHaveLength(1)
   await userEvent.click(screen.getByRole('button', { name: 'Undo stroke' }))
   expect(layer.querySelectorAll('polyline')).toHaveLength(0)
+  scrollBy.mockRestore()
+})
+
+function setup() {
+  const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
+  render(<ThemeProvider><PageDrawing>Page text</PageDrawing></ThemeProvider>)
+  const layer = screen.getByLabelText('Drawing layer')
+  vi.spyOn(layer, 'getBoundingClientRect').mockReturnValue({
+    left: 0, top: 0, width: 100, height: 100, right: 100, bottom: 100, x: 0, y: 0,
+    toJSON: () => ({}),
+  })
+  return { scrollBy, layer }
+}
+
+it('ignores a resting palm while the pen draws', async () => {
+  const { scrollBy, layer } = setup()
+  await userEvent.click(screen.getByRole('button', { name: 'Draw with pen' }))
+  fireEvent.pointerDown(layer, { pointerId: 2, pointerType: 'touch', clientY: 50 })
+  fireEvent.pointerDown(layer, { pointerId: 1, pointerType: 'pen', clientX: 10, clientY: 10 })
+  fireEvent.pointerMove(layer, { pointerId: 2, pointerType: 'touch', clientY: 20 })
+  fireEvent.pointerDown(layer, { pointerId: 3, pointerType: 'touch', clientY: 50 })
+  fireEvent.pointerMove(layer, { pointerId: 3, pointerType: 'touch', clientY: 20 })
+  expect(scrollBy).not.toHaveBeenCalled()
+  scrollBy.mockRestore()
+})
+
+it('scrolls at finger speed with two touches', async () => {
+  const { scrollBy, layer } = setup()
+  await userEvent.click(screen.getByRole('button', { name: 'Draw with pen' }))
+  fireEvent.pointerDown(layer, { pointerId: 1, pointerType: 'touch', clientY: 50 })
+  fireEvent.pointerDown(layer, { pointerId: 2, pointerType: 'touch', clientY: 60 })
+  fireEvent.pointerMove(layer, { pointerId: 1, pointerType: 'touch', clientY: 10 })
+  fireEvent.pointerMove(layer, { pointerId: 2, pointerType: 'touch', clientY: 20 })
+  expect(scrollBy).toHaveBeenCalledTimes(1)
+  expect(scrollBy).toHaveBeenCalledWith(0, 40)
+  scrollBy.mockRestore()
+})
+
+it('does not append to the previous stroke after undo during a stroke', async () => {
+  const { scrollBy, layer } = setup()
+  await userEvent.click(screen.getByRole('button', { name: 'Draw with pen' }))
+  for (const id of [1, 2]) {
+    fireEvent.pointerDown(layer, { pointerId: id, pointerType: 'pen', clientX: 10, clientY: 10 })
+    if (id === 1) fireEvent.pointerUp(layer, { pointerId: 1, pointerType: 'pen' })
+  }
+  await userEvent.click(screen.getByRole('button', { name: 'Undo stroke' }))
+  fireEvent.pointerMove(layer, { pointerId: 2, pointerType: 'pen', clientX: 90, clientY: 90 })
+  expect(layer.querySelector('polyline')?.getAttribute('points')).toBe('100,100 100,100')
   scrollBy.mockRestore()
 })

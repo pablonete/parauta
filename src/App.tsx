@@ -144,7 +144,7 @@ async function lookupNotebook(id: string): Promise<Notebook> {
 
 function AddNotebookForm({ onAdd }: { onAdd: (notebook: Notebook) => void }) {
   const [url, setUrl] = useState('')
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<string | number | null>(null)
   const [busy, setBusy] = useState(false)
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -314,9 +314,9 @@ function ReplyInput({
   const [text, setText] = useState('')
   const [previewOpen, setPreviewOpen] = useState(false)
   const [posting, setPosting] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
-  const [replyBackTo, setReplyBackTo] = useState<string | null>(null)
+  const [error, setError] = useState<string | number | null>(null)
+  const [notice, setNotice] = useState<string | number | null>(null)
+  const [replyBackTo, setReplyBackTo] = useState<string | number | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const menuOpenRef = useRef(false)
   useEffect(() => {
@@ -620,6 +620,8 @@ function PageView({
   const [commentsPanelOpen, setCommentsPanelOpen] = useState(false)
   const [textComments, setTextComments] = useState<TextCommentDraft[]>([])
   const [selection, setSelection] = useState<{ text: string; left: number; top: number } | null>(null)
+  const [drawingPage, setDrawingPage] = useState<string | number | null>(null)
+  const drawing = drawingPage === (selectedCommentId ?? 'description')
   const [commentDraft, setCommentDraft] = useState('')
   const [commentPopupOpen, setCommentPopupOpen] = useState(false)
   const pageBodyRef = useRef<HTMLDivElement>(null)
@@ -925,7 +927,7 @@ function PageView({
           </>
         )}
       </header>
-      <PageDrawing key={selectedCommentId ?? 'description'}>
+      <PageDrawing key={selectedCommentId ?? 'description'} onModeChange={(mode) => setDrawingPage(mode === 'read' ? null : (selectedCommentId ?? 'description'))}>
         <div ref={pageBodyRef} className="page-body">
           {selectedComment ? (
             <>
@@ -937,7 +939,7 @@ function PageView({
           )}
         </div>
       </PageDrawing>
-      {selection && (
+      {selection && !drawing && (
         <div className="text-comment-anchor" style={{ left: selection.left, top: selection.top }}>
           {!commentPopupOpen && (
             <Button
