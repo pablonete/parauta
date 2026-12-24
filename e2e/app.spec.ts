@@ -494,3 +494,24 @@ test('the preview actions and menu stay on screen with a long reply', async ({ p
   await expect(preview.getByRole('menu')).toHaveCount(0)
   await expect(preview).toBeVisible()
 })
+
+test('hides the text comment button while drawing and restores it after changing history', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+  await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
+  const commentButton = page.getByRole('button', { name: 'Comment on selected text' })
+  const selectBody = () =>
+    page.locator('.page-body').evaluate((element) => window.getSelection()!.selectAllChildren(element))
+
+  await page.getByRole('button', { name: 'Draw with pen' }).click()
+  await selectBody()
+  await expect(commentButton).toBeHidden()
+
+  await page.getByText('History (2 comments)').click()
+  await page.getByRole('button', { name: /demo-neighbour/ }).click()
+  await page.getByText('History (2 comments)').click()
+  await page.getByRole('button', { name: 'Description' }).click()
+  await expect(page.getByRole('button', { name: 'Read' })).toHaveAttribute('aria-pressed', 'true')
+  await selectBody()
+  await expect(commentButton).toBeVisible()
+})

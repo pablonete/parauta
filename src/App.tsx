@@ -144,7 +144,7 @@ async function lookupNotebook(id: string): Promise<Notebook> {
 
 function AddNotebookForm({ onAdd }: { onAdd: (notebook: Notebook) => void }) {
   const [url, setUrl] = useState('')
-  const [error, setError] = useState<string | number | null>(null)
+  const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -314,9 +314,9 @@ function ReplyInput({
   const [text, setText] = useState('')
   const [previewOpen, setPreviewOpen] = useState(false)
   const [posting, setPosting] = useState(false)
-  const [error, setError] = useState<string | number | null>(null)
-  const [notice, setNotice] = useState<string | number | null>(null)
-  const [replyBackTo, setReplyBackTo] = useState<string | number | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [replyBackTo, setReplyBackTo] = useState<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const menuOpenRef = useRef(false)
   useEffect(() => {
@@ -631,6 +631,7 @@ function PageView({
   const selectedComment = comments.find((comment) => comment.id === selectedCommentId)
   const selectHistoryEntry = (id: number | null) => {
     setSelectedCommentId(id)
+    setDrawingPage(null)
     setHistoryOpen(false)
     historySummaryRef.current?.focus()
   }
