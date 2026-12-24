@@ -901,3 +901,59 @@ test('pasting text and an image together into the reply keeps the text and the p
   await expect(page.getByRole('img', { name: 'Pasted screenshot to annotate' })).toHaveCount(0)
   await expect(page.getByLabel('Drawing layer')).toBeVisible()
 })
+
+test('renders a diagram on a page of a diagram repository', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Trip planner', exact: true }).click()
+  await page.getByRole('button', { name: 'Sketch the coastal route' }).click()
+  const diagram = page.getByRole('img', { name: /^Diagram:/ })
+  await expect(diagram).toBeVisible()
+  await expect(page.locator('.page-body')).toContainText('Draw the route and mark viewpoints')
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
+  expect(overflow).toBe(false)
+
+  await page.getByRole('button', { name: 'Add numbered comment' }).click()
+  const layer = page.getByLabel('Drawing layer')
+  const box = (await diagram.boundingBox())!
+  const layerBox = (await layer.boundingBox())!
+  await layer.click({ position: { x: box.x - layerBox.x + box.width / 2, y: box.y - layerBox.y + box.height / 2 } })
+  await page.getByLabel('Comment 1').fill('Add a ferry here')
+  await page.getByRole('button', { name: 'Add comment' }).click()
+  await expect(page.getByTestId('drawing-pin')).toHaveText('1')
+})
+
+test('does not paint the collapsed diagram source into the exported page text', async ({ page }) => {
+  await page.addInitScript(() => {
+    const painted: string[] = []
+    ;(window as unknown as { painted: string[] }).painted = painted
+    const original = CanvasRenderingContext2D.prototype.fillText
+    CanvasRenderingContext2D.prototype.fillText = function (text: string, ...rest: [number, number]) {
+      painted.push(text)
+      return original.call(this, text, ...rest)
+    }
+  })
+  await page.route('**/api/notebooks/demo/trip-planner/issues', async (route) => {
+    const response = await route.fetch()
+    const issues = await response.json()
+    issues[0].body += '\n\nText after the diagram.'
+    await route.fulfill({ response, json: issues })
+  })
+  await page.route('**/api/repos/demo/trip-planner/issues/*/comments/images', (route) =>
+    route.fulfill({ status: 201, json: { id: 8 } }),
+  )
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Trip planner', exact: true }).click()
+  await page.getByRole('button', { name: 'Sketch the coastal route' }).click()
+  await expect(page.getByText('Text after the diagram.')).toBeVisible()
+  await page.getByRole('button', { name: 'Add numbered comment' }).click()
+  const layer = page.getByLabel('Drawing layer')
+  await layer.click({ position: { x: 20, y: 20 } })
+  await page.getByLabel('Comment 1').fill('Check the route')
+  await page.getByRole('button', { name: 'Add comment' }).click()
+  await page.getByRole('button', { name: 'Preview reply' }).click()
+  await page.getByRole('dialog', { name: 'Preview reply' }).getByRole('button', { name: 'Post reply' }).click()
+  await expect.poll(() => page.evaluate(() => (window as unknown as { painted: string[] }).painted.join(' '))).toContain('after')
+  const painted = await page.evaluate(() => (window as unknown as { painted: string[] }).painted.join(' '))
+  expect(painted).not.toContain('flowchart')
+  expect(painted).not.toContain('Cliff')
+})

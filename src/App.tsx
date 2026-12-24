@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEve
 import { Button, Heading, Text } from '@primer/react'
 import PageDrawing, { type DrawingExport } from './PageDrawing'
 import { exportTextSelectionPng } from './drawing-export'
+import { selectPlugin } from './plugins/registry'
 
 // The server's limit on images per comment.
 const MAX_ATTACHMENTS = 10
@@ -19,6 +20,7 @@ export interface Notebook {
   name: string
   description: string | null
   issueCount: number | null
+  topics?: string[]
 }
 
 export interface Page {
@@ -144,6 +146,7 @@ async function lookupNotebook(id: string): Promise<Notebook> {
     issueCount: Array.isArray((body as { issues?: unknown }).issues)
       ? (body as { issues: unknown[] }).issues.length
       : (body.issueCount ?? null),
+    topics: Array.isArray(body.topics) ? body.topics.filter((topic) => typeof topic === 'string') : [],
   }
 }
 
@@ -738,6 +741,9 @@ function PageView({
   const commentsPanelTriggerRef = useRef<HTMLButtonElement>(null)
   const commentsPanelRef = useRef<HTMLElement>(null)
   const selectedComment = comments.find((comment) => comment.id === selectedCommentId)
+  const pluginSelection = selectPlugin(notebook.topics)
+  const renderBody = (text: string) =>
+    pluginSelection.kind === 'plugin' ? <pluginSelection.plugin.Content text={text} /> : text
   const selectHistoryEntry = (id: number | null) => {
     setSelectedCommentId(id)
     setDrawingPage(null)
@@ -1053,15 +1059,16 @@ function PageView({
           </>
         )}
       </header>
+      {pluginSelection.kind === 'notice' && <p role="status" className="plugin-notice">{pluginSelection.message}</p>}
       <PageDrawing key={`${selectedCommentId ?? 'description'}:${drawingVersion}`} onExportChange={handleExportChange} onModeChange={(mode) => setDrawingPage(mode === 'read' ? null : (selectedCommentId ?? 'description'))}>
         <div ref={pageBodyRef} className="page-body">
           {selectedComment ? (
             <>
               <p className="page-comment-author">Comment by {selectedComment.author ?? 'Unknown author'}</p>
-              {selectedComment.body || 'No comment text.'}
+              {renderBody(selectedComment.body || 'No comment text.')}
             </>
           ) : (
-            page.body?.trim() || 'No description.'
+            renderBody(page.body?.trim() || 'No description.')
           )}
         </div>
       </PageDrawing>
@@ -1226,6 +1233,22 @@ export default function App() {
     setAdded(next)
     writeAdded(next)
   }
+  const backfillTried = useRef(new Set<string>())
+  useEffect(() => {
+    // Entries saved before topics were stored need them for plugins to activate.
+    for (const item of added.filter((entry) => !entry.topics && !backfillTried.current.has(entry.id))) {
+      backfillTried.current.add(item.id)
+      lookupNotebook(item.id).then(
+        (found) =>
+          setAdded((current) => {
+            const next = current.map((entry) => (entry.id === item.id ? { ...entry, topics: found.topics } : entry))
+            writeAdded(next)
+            return next
+          }),
+        () => undefined,
+      )
+    }
+  }, [added])
   const hiddenLower = new Set(hiddenIds.map((id) => id.toLowerCase()))
   const recentShown =
     recentState.status === 'ready' && Array.isArray(recentState.data)

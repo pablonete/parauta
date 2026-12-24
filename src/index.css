@@ -841,3 +841,45 @@ html:has(.reply-dock) {
   margin: 0 0 4px;
   font-weight: 600;
 }
+
+.plugin-notice {
+  margin: 8px 0;
+  color: #57606a;
+}
+
+.diagram-figure {
+  margin: 12px 0;
+  white-space: normal;
+}
+
+.diagram-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.diagram-status {
+  margin: 0 0 8px;
+}
+
+.diagram-source summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.diagram-source summary::before {
+  content: '▸';
+}
+
+.diagram-source[open] summary::before {
+  content: '▾';
+}
+
+.diagram-source pre {
+  margin: 0;
+  overflow-x: auto;
+  white-space: pre;
+}

@@ -47,6 +47,7 @@ export const demoNotebooks = [
     id: 'demo/trip-planner',
     name: 'Trip planner',
     description: 'Ideas for a long weekend by the sea.',
+    topics: ['parauta-plugin-diagram'],
     issues: [
       {
         number: 1,
@@ -55,7 +56,7 @@ export const demoNotebooks = [
         labels: [{ name: 'route', color: '0969da' }],
         assignee: { login: 'demo-traveller', avatarUrl: null },
         updatedAt: '2026-05-01T09:00:00Z',
-        body: 'Draw the route and mark viewpoints along the way.',
+        body: 'Draw the route and mark viewpoints along the way.\n\n```mermaid\nflowchart LR\n  Start[Harbour] --> Beach[First beach]\n  Beach --> Viewpoint[Cliff viewpoint]\n  Viewpoint --> Stay[Seaside inn]\n```',
         comments: [{ id: 1, author: 'demo-traveller', body: 'Added two beaches to visit.', createdAt: '2026-05-01T10:00:00Z' }],
       },
     ],
@@ -63,10 +64,11 @@ export const demoNotebooks = [
 ]
 
 export function listNotebooks() {
-  return demoNotebooks.map(({ id, name, description, issues }) => ({
+  return demoNotebooks.map(({ id, name, description, topics = [], issues }) => ({
     id,
     name,
     description,
+    topics,
     issueCount: issues.length,
   }))
 }
