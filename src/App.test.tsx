@@ -5,7 +5,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 
 const exportedImages = vi.hoisted(() => ({ current: ['aW1hZ2Ux'] }))
-vi.mock('./drawing-export', () => ({ exportDrawingPng: vi.fn(async () => exportedImages.current) }))
+vi.mock('./drawing-export', async (importActual) => ({
+  ...(await importActual<typeof import('./drawing-export')>()),
+  exportDrawingPng: vi.fn(async () => exportedImages.current),
+}))
 
 function renderApp() {
   render(

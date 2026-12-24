@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { Button, Heading, Text } from '@primer/react'
-import PageDrawing from './PageDrawing'
+import PageDrawing, { type DrawingExport } from './PageDrawing'
 import {
   parseRepositoryReference,
   readAdded,
@@ -301,6 +301,18 @@ function clampReplyHeight(value: number, viewportHeight: number) {
   return Math.min(Math.max(value, REPLY_MIN_HEIGHT), max)
 }
 
+// Lists the numbered comments pinned on the drawing, with each position as a
+// percentage of the image from its top-left corner. With several images (the
+// screen was rotated), each position also says which image it refers to.
+function pinListing(pins: DrawingExport['pins'], imageCount: number) {
+  if (pins.length === 0) return ''
+  const lines = pins.map(
+    ({ number, text, x, y, image }) =>
+      `${number}. ${text.replace(/\s*\n\s*/g, ' ')} (${imageCount > 1 ? `image ${image}, ` : ''}${Math.round(x * 100)}% from left, ${Math.round(y * 100)}% from top)`,
+  )
+  return `Numbered comments on the drawing:\n\n${lines.join('\n')}`
+}
+
 function ReplyInput({
   notebookId,
   pageNumber,
@@ -312,7 +324,7 @@ function ReplyInput({
   notebookId: string
   pageNumber: number
   textComments: TextCommentDraft[]
-  drawing: { exportPng: () => Promise<string[]> } | null
+  drawing: DrawingExport | null
   onPosted: () => void
   onClearTextComments: () => void
 }) {
@@ -444,7 +456,7 @@ function ReplyInput({
     try {
       const token = readStoredToken()
       const commentBlocks = textComments.map(({ selectedText, body }) => `${quoteText(selectedText)}\n\n${body}`)
-      const replyBody = [text.trim(), ...commentBlocks].filter(Boolean).join('\n\n')
+      const replyBody = [text.trim(), ...commentBlocks, drawing ? pinListing(drawing.pins, drawing.imageCount) : ''].filter(Boolean).join('\n\n')
       let payload: { body: string; requestId?: string; attachments?: { contentType: string; data: string; alt: string }[] } = {
         body: replyBody,
       }
@@ -496,7 +508,10 @@ function ReplyInput({
     }
   }
   const defaultReplyBack = replyBackTo !== null
-  const feedbackCount = textComments.length + (text.trim() ? 1 : 0) + (drawing ? 1 : 0)
+  const pinCount = drawing?.pins.length ?? 0
+  const drawingCount = drawing?.hasStrokes ? 1 : 0
+  const textCount = textComments.length + (text.trim() ? 1 : 0)
+  const feedbackCount = textCount + drawingCount + pinCount
   return (
     <div className="reply-dock">
       <div
@@ -524,9 +539,9 @@ function ReplyInput({
           <span aria-hidden="true">{feedbackCount} 💬</span>
           <span className="visually-hidden">
             Feedback in this reply: {[
-              feedbackCount - (drawing ? 1 : 0) > 0 &&
-                `${feedbackCount - (drawing ? 1 : 0)} ${feedbackCount - (drawing ? 1 : 0) === 1 ? 'text comment' : 'text comments'}`,
-              drawing && '1 drawing',
+              textCount > 0 && `${textCount} ${textCount === 1 ? 'text comment' : 'text comments'}`,
+              drawingCount > 0 && '1 drawing',
+              pinCount > 0 && `${pinCount} ${pinCount === 1 ? 'numbered comment' : 'numbered comments'}`,
             ].filter(Boolean).join(' and ')}
           </span>
         </p>
@@ -574,6 +589,7 @@ function ReplyInput({
               <section className="reply-text-comment">
                 <h3>Drawing</h3>
                 <p>The drawing is attached as an image over the page text.</p>
+                {drawing.pins.length > 0 && <pre className="reply-preview-text">{pinListing(drawing.pins, drawing.imageCount)}</pre>}
               </section>
             )}
             </div>
@@ -661,10 +677,10 @@ function PageView({
   const [textComments, setTextComments] = useState<TextCommentDraft[]>([])
   const [selection, setSelection] = useState<{ text: string; left: number; top: number } | null>(null)
   const [drawingPage, setDrawingPage] = useState<string | number | null>(null)
-  const [drawingExport, setDrawingExport] = useState<{ exportPng: () => Promise<string[]> } | null>(null)
+  const [drawingExport, setDrawingExport] = useState<DrawingExport | null>(null)
   const [drawingVersion, setDrawingVersion] = useState(0)
   const handleExportChange = useCallback(
-    (exportPng: (() => Promise<string[]>) | null) => setDrawingExport(exportPng ? { exportPng } : null),
+    (next: DrawingExport | null) => setDrawingExport(next),
     [],
   )
   const drawing = drawingPage === (selectedCommentId ?? 'description')

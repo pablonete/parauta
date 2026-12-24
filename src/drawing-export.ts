@@ -1,6 +1,11 @@
 // Points are fractions of the drawing layer, which had this size in pixels.
 export type Stroke = { width: number; height: number; points: { x: number; y: number }[] }
 
+// A numbered comment pinned on the drawing, positioned like a stroke point.
+export type Pin = { number: number; text: string; x: number; y: number; width: number; height: number }
+
+export const PIN_RADIUS = 11
+const PIN_COLOR = '#0969da'
 const STROKE_COLOR = '#cf222e'
 const STROKE_WIDTH = 3
 const MAX_IMAGES = 10
@@ -48,10 +53,11 @@ function paintText(context: CanvasRenderingContext2D, page: HTMLElement, origin:
 
 // Lays the page out at `width` in an off-screen copy, so text is where it was
 // when the strokes were drawn even if the screen was rotated or resized since.
-async function renderLayout(page: HTMLElement, width: number, height: number, strokes: Stroke[]): Promise<string> {
+async function renderLayout(page: HTMLElement, width: number, height: number, strokes: Stroke[], pins: Pin[]): Promise<string> {
   const host = document.createElement('div')
   host.style.cssText = `position:absolute;left:-100000px;top:0;visibility:hidden;pointer-events:none;width:${width}px`
   const copy = page.cloneNode(true) as HTMLElement
+  copy.querySelectorAll('.drawing-pin').forEach((element) => element.remove())
   copy.querySelectorAll('svg, [id]').forEach((element) => element.removeAttribute('id'))
   host.append(copy)
   page.parentElement!.append(host)
@@ -87,6 +93,20 @@ async function renderLayout(page: HTMLElement, width: number, height: number, st
     if (points.length === 1) context.lineTo(points[0].x * width + 0.01, points[0].y * height)
     context.stroke()
   }
+  context.font = 'bold 13px sans-serif'
+  context.textAlign = 'center'
+  context.textBaseline = 'middle'
+  for (const pin of pins) {
+    context.beginPath()
+    context.arc(pin.x * width, pin.y * height, PIN_RADIUS, 0, Math.PI * 2)
+    context.fillStyle = PIN_COLOR
+    context.fill()
+    context.lineWidth = 2
+    context.strokeStyle = '#ffffff'
+    context.stroke()
+    context.fillStyle = '#ffffff'
+    context.fillText(String(pin.number), pin.x * width, pin.y * height + 1)
+  }
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
   if (!blob) throw new Error('Could not export the drawing.')
   const bytes = new Uint8Array(await blob.arrayBuffer())
@@ -97,23 +117,39 @@ async function renderLayout(page: HTMLElement, width: number, height: number, st
   return btoa(binary)
 }
 
-// Returns base64 PNGs of the page text with the strokes on top. Each stroke
+// Which exported image (1-based) each pin lands in, in the order exportDrawingPng
+// produces them: strokes' layouts first, then layouts only pins have.
+export function imageIndexes(strokes: Stroke[], pins: Pin[]): { pinImages: number[]; imageCount: number } {
+  const keys: string[] = []
+  const indexOf = ({ width, height }: { width: number; height: number }) => {
+    const key = `${width}x${height}`
+    if (!keys.includes(key)) keys.push(key)
+    return keys.indexOf(key) + 1
+  }
+  strokes.forEach(indexOf)
+  return { pinImages: pins.map(indexOf), imageCount: keys.length }
+}
+
+// Returns base64 PNGs of the page text with the strokes and numbered pins on top. Each stroke
 // keeps the layout size it was drawn at, and strokes drawn at different sizes
 // (before and after rotating or resizing) go into separate images, each laid
 // out at its own size, so every mark stays on the text it was drawn on.
-export async function exportDrawingPng(page: HTMLElement, strokes: Stroke[]): Promise<string[]> {
-  const layouts = new Map<string, Stroke[]>()
-  for (const stroke of strokes) {
-    const key = `${stroke.width}x${stroke.height}`
-    layouts.set(key, [...(layouts.get(key) ?? []), stroke])
+export async function exportDrawingPng(page: HTMLElement, strokes: Stroke[], pins: Pin[] = []): Promise<string[]> {
+  const layouts = new Map<string, { width: number; height: number; strokes: Stroke[]; pins: Pin[] }>()
+  const layoutFor = ({ width, height }: { width: number; height: number }) => {
+    const key = `${width}x${height}`
+    if (!layouts.has(key)) layouts.set(key, { width, height, strokes: [], pins: [] })
+    return layouts.get(key)!
   }
+  for (const stroke of strokes) layoutFor(stroke).strokes.push(stroke)
+  for (const pin of pins) layoutFor(pin).pins.push(pin)
   if (layouts.size > MAX_IMAGES) {
     throw new Error('The drawing spans too many screen sizes to attach. Undo some strokes or draw again without resizing.')
   }
   const images: string[] = []
   for (const group of layouts.values()) {
-    if (group[0].width <= 0 || group[0].height <= 0) throw new Error('Could not export the drawing.')
-    images.push(await renderLayout(page, group[0].width, group[0].height, group))
+    if (group.width <= 0 || group.height <= 0) throw new Error('Could not export the drawing.')
+    images.push(await renderLayout(page, group.width, group.height, group.strokes, group.pins))
   }
   return images
 }

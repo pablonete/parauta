@@ -1,10 +1,17 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { Button } from '@primer/react'
-import { exportDrawingPng, type Stroke } from './drawing-export'
+import { exportDrawingPng, imageIndexes, type Pin, type Stroke } from './drawing-export'
 
 type Point = Stroke['points'][number]
 
-type Mode = 'read' | 'pen' | 'finger'
+type Mode = 'read' | 'pen' | 'finger' | 'comment'
+
+export type DrawingExport = {
+  exportPng: () => Promise<string[]>
+  pins: (Pin & { image: number })[]
+  imageCount: number
+  hasStrokes: boolean
+}
 
 export default function PageDrawing({
   children,
@@ -13,7 +20,7 @@ export default function PageDrawing({
 }: {
   children: ReactNode
   onModeChange?: (mode: Mode) => void
-  onExportChange?: (exportPng: (() => Promise<string[]>) | null) => void
+  onExportChange?: (drawing: DrawingExport | null) => void
 }) {
   const [mode, setModeState] = useState<Mode>('read')
   const setMode = (next: Mode) => {
@@ -27,15 +34,59 @@ export default function PageDrawing({
   useEffect(() => {
     strokesRef.current = strokes
   }, [strokes])
+  const [pins, setPins] = useState<Pin[]>([])
+  const [pending, setPending] = useState<Omit<Pin, 'number' | 'text'> | null>(null)
+  const [pendingText, setPendingText] = useState('')
+  // A comment whose text is typed but not yet added still counts, so it is never dropped
+  const allPins: Pin[] =
+    pending && pendingText.trim()
+      ? [...pins, { ...pending, number: pins.length + 1, text: pendingText.trim() }]
+      : pins
+  const pinsRef = useRef<Pin[]>([])
+  useEffect(() => {
+    pinsRef.current = allPins
+  })
   const exportPng = useCallback(
-    () => exportDrawingPng(pageRef.current!, strokesRef.current),
+    () => exportDrawingPng(pageRef.current!, strokesRef.current, pinsRef.current),
     [],
   )
+  const hasContent = strokes.length > 0 || allPins.length > 0
   const hasStrokes = strokes.length > 0
+  const { pinImages, imageCount } = imageIndexes(strokes, allPins)
+  const pinImagesKey = pinImages.join()
+  const pinsKey = JSON.stringify(allPins)
   useEffect(() => {
-    onExportChange?.(hasStrokes ? exportPng : null)
-    return () => onExportChange?.(null)
-  }, [hasStrokes, exportPng, onExportChange])
+    if (!hasContent) {
+      onExportChange?.(null)
+      return
+    }
+    const current: Pin[] = JSON.parse(pinsKey)
+    const images = pinImagesKey.split(',').map(Number)
+    onExportChange?.({
+      exportPng,
+      pins: current.map((pin, index) => ({ ...pin, image: images[index] || 1 })),
+      imageCount,
+      hasStrokes,
+    })
+  }, [hasContent, hasStrokes, pinsKey, pinImagesKey, imageCount, exportPng, onExportChange])
+  useEffect(() => () => onExportChange?.(null), [onExportChange])
+  const formRef = useRef<HTMLTextAreaElement>(null)
+  const formBoxRef = useRef<HTMLDivElement>(null)
+  const formOpen = pending !== null
+  const pendingX = pending?.x
+  const pendingY = pending?.y
+  useEffect(() => {
+    if (formOpen) formRef.current?.focus({ preventScroll: true })
+  }, [formOpen])
+  // The form is fixed above the reply dock, so scroll the pin clear of it
+  useEffect(() => {
+    const form = formBoxRef.current
+    const pin = pageRef.current?.querySelector('[data-pending="true"]')
+    if (!form || !pin) return
+    const { top, bottom } = pin.getBoundingClientRect()
+    const margin = 48
+    if (top < margin || bottom + margin > form.getBoundingClientRect().top) window.scrollBy(0, top - margin)
+  }, [pendingX, pendingY])
   const scrollTouches = useRef(new Map<number, number>())
 
   const point = (event: PointerEvent<SVGSVGElement>): Point => {
@@ -45,7 +96,25 @@ export default function PageDrawing({
       y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)),
     }
   }
+  const place = (event: MouseEvent<SVGSVGElement>) => {
+    if (mode !== 'comment') return
+    const rect = event.currentTarget.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return
+    setPending({
+      x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
+      y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)),
+      width: Math.round(rect.width),
+      height: Math.round(rect.height),
+    })
+  }
+  const addPin = () => {
+    if (!pending || !pendingText.trim()) return
+    setPins((current) => [...current, { ...pending, number: current.length + 1, text: pendingText.trim() }])
+    setPending(null)
+    setPendingText('')
+  }
   const start = (event: PointerEvent<SVGSVGElement>) => {
+    if (mode === 'comment') return
     if (event.pointerType === 'touch' && mode === 'pen') {
       if (activeStroke.current !== null) return
       scrollTouches.current.set(event.pointerId, event.clientY)
@@ -82,6 +151,7 @@ export default function PageDrawing({
         <Button aria-pressed={mode === 'read'} onClick={() => setMode('read')}>Read</Button>
         <Button aria-pressed={mode === 'pen'} onClick={() => setMode('pen')}>Draw with pen</Button>
         <Button aria-pressed={mode === 'finger'} onClick={() => setMode('finger')}>Draw with finger</Button>
+        <Button aria-pressed={mode === 'comment'} onClick={() => setMode('comment')}>Add numbered comment</Button>
         <Button
           disabled={strokes.length === 0}
           onClick={() => {
@@ -91,8 +161,26 @@ export default function PageDrawing({
         >
           Undo stroke
         </Button>
+        <Button disabled={pins.length === 0} onClick={() => setPins((current) => current.slice(0, -1))}>
+          Undo comment
+        </Button>
       </div>
-      {(mode !== 'read' || strokes.length > 0) && (
+      {pending && (
+        <div className="pin-form" ref={formBoxRef} role="group" aria-label="New numbered comment">
+          <label htmlFor="pin-comment-text">Comment {pins.length + 1}</label>
+          <textarea
+            id="pin-comment-text"
+            ref={formRef}
+            value={pendingText}
+            onChange={(event) => setPendingText(event.target.value)}
+          />
+          <div className="pin-form-actions">
+            <Button onClick={() => { setPending(null); setPendingText('') }}>Cancel</Button>
+            <Button variant="primary" disabled={!pendingText.trim()} onClick={addPin}>Add comment</Button>
+          </div>
+        </div>
+      )}
+      {(mode !== 'read' || hasContent) && (
         <p className="drawing-notice">
           Drawings are temporary: leaving this page or changing history discards them. They are attached to your reply as an image.
         </p>
@@ -100,10 +188,11 @@ export default function PageDrawing({
       <div className="drawing-page" ref={pageRef}>
         {children}
         <svg
-          className={`drawing-layer${mode === 'read' ? ' drawing-layer-read' : ''}`}
+          className={`drawing-layer${mode === 'read' ? ' drawing-layer-read' : mode === 'comment' ? ' drawing-layer-comment' : ''}`}
           aria-label="Drawing layer"
           viewBox="0 0 1000 1000"
           preserveAspectRatio="none"
+          onClick={place}
           onPointerDown={start}
           onPointerMove={move}
           onPointerUp={stop}
@@ -123,6 +212,17 @@ export default function PageDrawing({
             />
           ))}
         </svg>
+        {[...pins, ...(pending ? [{ ...pending, number: pins.length + 1, text: '' }] : [])].map((pin) => (
+          <span
+            key={pin.number}
+            className="drawing-pin"
+            data-testid="drawing-pin"
+            data-pending={pin.number === pins.length + 1 && pending !== null ? 'true' : undefined}
+            style={{ left: `${pin.x * 100}%`, top: `${pin.y * 100}%` }}
+          >
+            {pin.number}
+          </span>
+        ))}
       </div>
     </>
   )
