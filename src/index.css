@@ -494,9 +494,10 @@ body {
 
 .reply-preview-dialog {
   width: min(560px, 100%);
+  display: flex;
+  flex-direction: column;
   max-height: 80vh;
   box-sizing: border-box;
-  overflow: auto;
   padding: 20px;
   border: 1px solid #d0d7de;
   border-radius: 12px;
@@ -510,7 +511,8 @@ body {
 }
 
 .reply-preview-text {
-  max-height: 50vh;
+  flex: 0 1 auto;
+  min-height: 0;
   overflow: auto;
   margin: 16px 0;
   white-space: pre-wrap;
@@ -519,6 +521,7 @@ body {
 }
 
 .reply-preview-actions {
+  flex: none;
   display: flex;
   justify-content: flex-end;
   gap: 8px;
@@ -526,6 +529,73 @@ body {
 
 .reply-preview-actions button {
   min-height: 44px;
+}
+
+.reply-split {
+  position: relative;
+  display: flex;
+  gap: 2px;
+}
+
+.reply-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 4px);
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 180px;
+  padding: 4px;
+  border: 1px solid #d0d7de;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 8px 24px rgba(31, 35, 40, 0.25);
+}
+
+.reply-menu button {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.reply-menu button:hover:not(:disabled) {
+  background: #f6f8fa;
+}
+
+.reply-menu button:disabled {
+  color: #8c959f;
+  cursor: not-allowed;
+}
+
+.reply-notice {
+  position: absolute;
+  right: 12px;
+  bottom: calc(100% + 8px);
+  left: 12px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid #d4a72c;
+  border-radius: 6px;
+  background: #fff8c5;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.reply-notice button {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
 }
 
 html:has(.reply-dock) {

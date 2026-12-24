@@ -1138,3 +1138,107 @@ test('the single-user poster accepts comments carrying the pre-upgrade marker', 
   const other = await as('b')
   assert.equal(other.duplicate, false, 'other users never match the old format')
 })
+
+function replyBackGitHub({ assignFails = false, timeline } = {}) {
+  const calls = []
+  const fetchImpl = async (url, options) => {
+    const { pathname } = new URL(url)
+    calls.push(`${options.method} ${pathname}`)
+    const json = (data, status = 200) => new Response(JSON.stringify(data), { status })
+    if (pathname === '/user') return json({ login: 'me' })
+    if (pathname === '/repos/o/r/issues/3/timeline') {
+      return json(
+        timeline ?? [
+          { event: 'assigned', assignee: { login: 'alice' } },
+          { event: 'unassigned', assignee: { login: 'alice' } },
+          { event: 'assigned', assignee: { login: 'me' } },
+        ],
+      )
+    }
+    if (pathname === '/repos/o/r/issues/3' && options.method === 'GET') {
+      return json({ number: 3, assignees: [{ login: 'me' }] })
+    }
+    if (pathname === '/repos/o/r/issues/3' && options.method === 'PATCH') {
+      calls.push(options.body)
+      if (assignFails === 'ignored') return json({ number: 3, assignees: [{ login: 'me' }] })
+      return assignFails ? json({}, 500) : json({ number: 3, assignees: [{ login: 'Alice' }] })
+    }
+    if (pathname === '/repos/o/r/issues/3/comments') return json({ id: 9, body: 'hi' }, 201)
+    return json({}, 404)
+  }
+  return { calls, fetchImpl }
+}
+
+test('reply back posts the comment and assigns the issue to the previous assignee', async () => {
+  const { calls, fetchImpl } = replyBackGitHub()
+  await withApiServer({ tokenProvider: async () => 't', fetchImpl }, async (base) => {
+    const target = await fetch(`${base}/api/repos/o/r/issues/3/reply-back`)
+    assert.deepEqual(await target.json(), { assignee: 'alice' })
+    const response = await fetch(`${base}/api/repos/o/r/issues/3/reply-back`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ body: 'hi' }),
+    })
+    assert.equal(response.status, 201)
+    const result = await response.json()
+    assert.equal(result.assigned, true)
+    assert.equal(result.assignee, 'alice')
+    assert.equal(result.comment.id, 9)
+    assert.ok(calls.includes('PATCH /repos/o/r/issues/3'))
+    assert.ok(calls.includes('{"assignees":["alice"]}'))
+  })
+})
+
+test('reply back still reports the comment when reassigning fails', async () => {
+  const { fetchImpl } = replyBackGitHub({ assignFails: true })
+  await withApiServer({ tokenProvider: async () => 't', fetchImpl }, async (base) => {
+    const response = await fetch(`${base}/api/repos/o/r/issues/3/reply-back`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ body: 'hi' }),
+    })
+    assert.equal(response.status, 201)
+    const result = await response.json()
+    assert.equal(result.assigned, false)
+    assert.equal(result.comment.id, 9)
+  })
+})
+
+test('reply back reports not assigned when GitHub silently ignores the assignment', async () => {
+  const { fetchImpl } = replyBackGitHub({ assignFails: 'ignored' })
+  await withApiServer({ tokenProvider: async () => 't', fetchImpl }, async (base) => {
+    const response = await fetch(`${base}/api/repos/o/r/issues/3/reply-back`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ body: 'hi' }),
+    })
+    assert.equal(response.status, 201)
+    const result = await response.json()
+    assert.equal(result.assigned, false)
+    assert.equal(result.assignee, 'alice')
+  })
+})
+
+test('reply back is unavailable without a previous assignee and posts nothing', async () => {
+  const { calls, fetchImpl } = replyBackGitHub({
+    timeline: [{ event: 'assigned', assignee: { login: 'me' } }],
+  })
+  await withApiServer({ tokenProvider: async () => 't', fetchImpl }, async (base) => {
+    const target = await fetch(`${base}/api/repos/o/r/issues/3/reply-back`)
+    assert.deepEqual(await target.json(), { assignee: null })
+    const response = await fetch(`${base}/api/repos/o/r/issues/3/reply-back`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ body: 'hi' }),
+    })
+    assert.equal(response.status, 409)
+    assert.ok(!calls.includes('POST /repos/o/r/issues/3/comments'))
+  })
+})
+
+test('reply back is not available in demo mode', async () => {
+  await withServer({ demo: true }, async (base) => {
+    const response = await fetch(`${base}/api/repos/o/r/issues/3/reply-back`)
+    assert.equal(response.status, 501)
+  })
+})

@@ -159,12 +159,14 @@ async function respondWithGitHub(response, load) {
 }
 
 const repoRoute =
-  /^\/api\/repos\/([\w.-]+)\/([\w.-]+)\/issues(?:\/(\d+)(\/comments(\/images)?)?)?$/
+  /^\/api\/repos\/([\w.-]+)\/([\w.-]+)\/issues(?:\/(\d+)(\/comments(\/images)?|\/reply-back)?)?$/
 
 async function handleGitHubApi(request, response, github, url, postWithAttachments) {
   const match = repoRoute.exec(url.pathname)
   if (!match) return false
-  const [, owner, repo, number, comments, images] = match
+  const [, owner, repo, number, segment, images] = match
+  const replyBack = segment === '/reply-back'
+  const comments = replyBack ? undefined : segment
 
   try {
     const method = request.method
@@ -189,6 +191,29 @@ async function handleGitHubApi(request, response, github, url, postWithAttachmen
           body: typeof body === 'string' ? body : undefined,
         }),
       )
+    } else if (number && replyBack && method === 'GET') {
+      sendJson(response, 200, {
+        assignee: await github.findReplyBackAssignee(owner, repo, number),
+      })
+    } else if (number && replyBack && method === 'POST') {
+      const { body } = await readJsonBody(request)
+      if (typeof body !== 'string' || !body.trim()) {
+        sendJson(response, 400, { error: 'body is required' })
+        return true
+      }
+      const assignee = await github.findReplyBackAssignee(owner, repo, number)
+      if (!assignee) {
+        sendJson(response, 409, { error: 'There is no previous assignee to reply back to.' })
+        return true
+      }
+      const comment = await github.createComment(owner, repo, number, body)
+      let assigned = true
+      try {
+        await github.assignIssue(owner, repo, number, assignee)
+      } catch {
+        assigned = false
+      }
+      sendJson(response, 201, { comment, assignee, assigned })
     } else if (number && !comments && method === 'GET') {
       sendJson(response, 200, await github.getIssue(owner, repo, number))
     } else if (number && images && method === 'POST') {

@@ -319,6 +319,93 @@ describe('App', () => {
     expect(reply).toHaveFocus()
   })
 
+  describe('reply back', () => {
+    const jsonHeaders = new Headers({ 'content-type': 'application/json' })
+
+    function stubReplyBack(replyBack: { assignee: string | null }, assigned = true) {
+      const posted: string[] = []
+      vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
+        if (options?.method === 'POST') {
+          posted.push(url)
+          return {
+            ok: true,
+            status: 201,
+            headers: jsonHeaders,
+            json: async () => ({ comment: {}, assignee: replyBack.assignee, assigned }),
+          }
+        }
+        const data: Record<string, unknown> = {
+          '/api/notebooks': [{ id: 'demo/a', name: 'Alpha', description: null, issueCount: 1 }],
+          '/api/notebooks/demo/a/issues': [
+            { number: 2, title: 'Newer', state: 'open', body: 'Description.', labels: [], assignee: null, updatedAt: '2026-02-01T00:00:00Z' },
+          ],
+          '/api/repos/demo/a/issues/2/reply-back': replyBack,
+        }
+        return { ok: true, status: 200, headers: jsonHeaders, json: async () => data[url] ?? [] }
+      }))
+      return posted
+    }
+
+    async function openPreview() {
+      renderApp()
+      await userEvent.click(await screen.findByRole('button', { name: 'Alpha' }))
+      await userEvent.click(await screen.findByRole('button', { name: 'Newer' }))
+      await userEvent.type(screen.getByRole('textbox', { name: 'Reply' }), 'Done.')
+      await userEvent.click(screen.getByRole('button', { name: 'Preview reply' }))
+      return screen.getByRole('dialog', { name: 'Preview reply' })
+    }
+
+    it('makes Reply back the default when there is a previous assignee', async () => {
+      const posted = stubReplyBack({ assignee: 'alice' })
+      const preview = await openPreview()
+      await userEvent.click(await within(preview).findByRole('button', { name: 'Reply back' }))
+      expect(posted).toEqual(['/api/repos/demo/a/issues/2/reply-back'])
+      expect(screen.queryByRole('dialog', { name: 'Preview reply' })).not.toBeInTheDocument()
+    })
+
+    it('lets the user choose a plain Reply from the dropdown', async () => {
+      const posted = stubReplyBack({ assignee: 'alice' })
+      const preview = await openPreview()
+      await within(preview).findByRole('button', { name: 'Reply back' })
+      await userEvent.click(within(preview).getByRole('button', { name: 'Choose how to reply' }))
+      await userEvent.click(within(preview).getByRole('menuitem', { name: 'Reply' }))
+      expect(posted).toEqual(['/api/repos/demo/a/issues/2/comments'])
+    })
+
+    it('disables Reply back and defaults to Reply without a previous assignee', async () => {
+      const posted = stubReplyBack({ assignee: null })
+      const preview = await openPreview()
+      expect(within(preview).queryByRole('button', { name: 'Reply back' })).not.toBeInTheDocument()
+      await userEvent.click(within(preview).getByRole('button', { name: 'Choose how to reply' }))
+      expect(within(preview).getByRole('menuitem', { name: 'Reply back' })).toBeDisabled()
+      await userEvent.click(within(preview).getByRole('menuitem', { name: 'Reply' }))
+      expect(posted).toEqual(['/api/repos/demo/a/issues/2/comments'])
+    })
+
+    it('closes the menu on Escape before the preview', async () => {
+      stubReplyBack({ assignee: 'alice' })
+      const preview = await openPreview()
+      await userEvent.click(await within(preview).findByRole('button', { name: 'Choose how to reply' }))
+      expect(within(preview).getByRole('menu')).toBeInTheDocument()
+      await userEvent.keyboard('{Escape}')
+      expect(within(preview).queryByRole('menu')).not.toBeInTheDocument()
+      expect(screen.getByRole('dialog', { name: 'Preview reply' })).toBeInTheDocument()
+    })
+
+    it('says the reply was posted when reassigning fails', async () => {
+      const posted = stubReplyBack({ assignee: 'alice' }, false)
+      const preview = await openPreview()
+      await userEvent.click(await within(preview).findByRole('button', { name: 'Reply back' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Your reply was posted, but the issue could not be assigned back to alice',
+      )
+      expect(posted).toHaveLength(1)
+      expect(screen.getByRole('textbox', { name: 'Reply' })).toHaveValue('')
+      await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+  })
+
   it('keeps the reply available and reports an error when posting fails', async () => {
     const jsonHeaders = new Headers({ 'content-type': 'application/json' })
     vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
