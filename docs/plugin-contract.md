@@ -14,6 +14,8 @@ A plugin renders only the main content area of an issue page. The host supplies 
 
 Plugins are bundled with the app and use its supported UI and rendering APIs. They must render untrusted issue and comment content as text, or through a safe Markdown renderer once the host provides one (bodies are plain text today); they must not execute content from issues, comments, or repository metadata as code or raw HTML. Rendered content must remain usable with touch, keyboard, and assistive technology.
 
+The built-in diagram plugin recognizes fenced `mermaid` flowcharts using `flowchart` or `graph`, the `TB`/`TD`/`BT`/`LR`/`RL` directions, basic rectangle/rounded/decision nodes, and `-->`, `-.->`, and `==>` links with optional pipe-delimited labels. Unsupported syntax remains visible as source text; diagrams are limited to 40 nodes and 80 links. The plugin renders only when the repository has exactly the `parauta-plugin-diagram` topic. Diagram labels remain selectable for in-place text comments. The host's current PNG export does not include diagram shapes or links.
+
 ## Feedback in issue comments
 
 A plugin may turn its feedback into a normal issue-comment body block using a plugin-specific, versioned, human-readable Markdown format. The block starts with an opening marker such as `<!-- parauta-plugin:diagram feedback:v1 -->`, followed by the feedback in readable Markdown, and ends with the closing marker `<!-- /parauta-plugin:diagram -->`. A plugin reads only the text between its own markers and supported format versions; text outside the block and other comments remain ordinary content. The block must not nest, and each plugin writes at most one block per comment.

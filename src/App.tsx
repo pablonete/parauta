@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEve
 import { Button, Heading, Text } from '@primer/react'
 import PageDrawing, { type DrawingExport } from './PageDrawing'
 import { exportTextSelectionPng } from './drawing-export'
+import DiagramPlugin from './DiagramPlugin'
 
 // The server's limit on images per comment.
 const MAX_ATTACHMENTS = 10
@@ -19,6 +20,7 @@ export interface Notebook {
   name: string
   description: string | null
   issueCount: number | null
+  topics?: string[]
 }
 
 export interface Page {
@@ -253,6 +255,22 @@ function formatUpdated(value: string) {
 
 function pageIsNewer(a: Page, b: Page) {
   return Date.parse(b.updatedAt) - Date.parse(a.updatedAt)
+}
+
+const DIAGRAM_PLUGIN_TOPIC = 'parauta-plugin-diagram'
+
+function pluginTopics(notebook: Notebook) {
+  return (notebook.topics ?? []).filter((topic) => topic.startsWith('parauta-plugin-'))
+}
+
+function renderDiagramBody(body: string) {
+  const blocks = body.split(/(```mermaid\s*\r?\n[\s\S]*?\r?\n```)/gi)
+  return blocks.map((block, index) => {
+    const diagram = block.match(/^```mermaid\s*\r?\n([\s\S]*?)\r?\n```$/i)
+    return diagram
+      ? <DiagramPlugin key={index} source={diagram[1]} />
+      : <span key={index}>{block}</span>
+  })
 }
 
 function PageMeta({ page }: { page: Page }) {
@@ -715,6 +733,9 @@ function PageView({
     `/api/notebooks/${notebook.id}/issues/${page.number}/comments`,
   )
   const comments = commentsState.status === 'ready' ? commentsState.data : []
+  const configuredPlugins = pluginTopics(notebook)
+  const diagramPluginEnabled = configuredPlugins.length === 1 && configuredPlugins[0] === DIAGRAM_PLUGIN_TOPIC
+  const pluginConfigurationError = configuredPlugins.length > 0 && !diagramPluginEnabled
   const [selectedCommentId, setSelectedCommentId] = useState<number | null>(null)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [commentsPanelOpen, setCommentsPanelOpen] = useState(false)
@@ -1061,7 +1082,18 @@ function PageView({
               {selectedComment.body || 'No comment text.'}
             </>
           ) : (
-            page.body?.trim() || 'No description.'
+            <>
+              {pluginConfigurationError && (
+                <p className="plugin-configuration-notice" role="status">
+                  This repository has an unknown or conflicting page plugin topic. The standard page view is shown.
+                </p>
+              )}
+              {page.body?.trim()
+                ? diagramPluginEnabled
+                  ? renderDiagramBody(page.body)
+                  : page.body
+                : 'No description.'}
+            </>
           )}
         </div>
       </PageDrawing>

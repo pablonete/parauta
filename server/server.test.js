@@ -146,7 +146,7 @@ test('lists the GitHub repositories as notebooks outside demo mode', async () =>
       headers: { authorization: 'Bearer k' },
     })
     assert.deepEqual(await response.json(), [
-      { id: 'o/a', name: 'o/a', description: null, issueCount: null },
+      { id: 'o/a', name: 'o/a', description: null, issueCount: null, topics: [] },
     ])
     assert.equal(
       await rawRequest(base, { path: '/api/notebooks/o/a/issues/1', headers: { authorization: 'Bearer k' } }),
@@ -161,7 +161,7 @@ test('lists the GitHub repositories as notebooks outside demo mode', async () =>
 
 test('looks up a single repository as a notebook outside demo mode', async () => {
   const { calls, fetchImpl } = fakeGitHub({
-    'GET /repos/o/a': { full_name: 'o/a', description: 'A' },
+    'GET /repos/o/a': { full_name: 'o/a', description: 'A', topics: ['parauta-plugin-diagram'] },
     'GET /repos/o/b': { full_name: 'o/b', has_issues: false },
   })
   const options = { tokenProvider: async () => 't', fetchImpl, demo: false, accessToken: 'k' }
@@ -170,7 +170,13 @@ test('looks up a single repository as a notebook outside demo mode', async () =>
     assert.equal(await rawRequest(base, { path: '/api/notebooks/o/a' }), 401)
     assert.equal(calls.length, 0)
     const found = await fetch(`${base}/api/notebooks/o/a`, { headers })
-    assert.deepEqual(await found.json(), { id: 'o/a', name: 'o/a', description: 'A', issueCount: null })
+    assert.deepEqual(await found.json(), {
+      id: 'o/a',
+      name: 'o/a',
+      description: 'A',
+      issueCount: null,
+      topics: ['parauta-plugin-diagram'],
+    })
     assert.equal((await fetch(`${base}/api/notebooks/o/b`, { headers })).status, 404)
   })
 })
@@ -191,12 +197,14 @@ test('looks up repositories named issues or comments as notebooks', async () => 
         name: 'o/issues',
         description: 'Issue tracker',
         issueCount: null,
+        topics: [],
       })
       assert.deepEqual(await commentRepo.json(), {
         id: 'o/comments',
         name: 'o/comments',
         description: 'Comment tool',
         issueCount: null,
+        topics: [],
       })
       assert.deepEqual(
         calls.map((call) => new URL(call.url).pathname),

@@ -113,6 +113,95 @@ test('opens a page and switches issue and repository from the header', async ({ 
   expect(overflow).toBe(false)
 })
 
+test('renders a repository-enabled diagram and keeps its labels selectable', async ({ page }) => {
+  const id = 'demo/diagram'
+  await page.route('**/api/notebooks', (route) =>
+    route.fulfill({
+      json: [{ id, name: 'Diagram notebook', description: null, issueCount: 1, topics: ['parauta-plugin-diagram'] }],
+    }),
+  )
+  await page.route('**/api/recent-issues', (route) => route.fulfill({ json: [] }))
+  await page.route(`**/api/notebooks/${id}/issues`, (route) =>
+    route.fulfill({
+      json: [
+        {
+          number: 1,
+          title: 'Flow',
+          state: 'open',
+          body: 'Before\n\n```mermaid\nflowchart TD\nA[Start] --> B{Ready?}\nB -->|yes| C(Run)\n```\n\nAfter',
+          labels: [],
+          assignee: null,
+          updatedAt: '2026-03-12T09:00:00Z',
+        },
+      ],
+    }),
+  )
+  await page.route(`**/api/notebooks/${id}/issues/1/comments`, (route) =>
+    route.fulfill({ json: [] }),
+  )
+
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Diagram notebook', exact: true }).click()
+  await page.getByRole('button', { name: 'Flow' }).click()
+  const diagram = page.getByRole('img', { name: 'Flowchart with 3 nodes' })
+  await expect(diagram).toBeVisible()
+  await expect(page.locator('.diagram-node text').nth(1)).toHaveText('Ready?')
+  await expect(page.getByText('Before', { exact: false })).toBeVisible()
+  await expect(page.getByText('After', { exact: false })).toBeVisible()
+  await page.locator('.diagram-node text').nth(1).evaluate((element) => {
+    const text = element.firstChild!
+    const range = document.createRange()
+    range.selectNodeContents(text)
+    window.getSelection()!.removeAllRanges()
+    window.getSelection()!.addRange(range)
+  })
+  await page.getByRole('button', { name: 'Comment on selected text' }).click()
+  const popup = page.getByRole('dialog', { name: 'Comment on selected text' })
+  await expect(popup.getByText('Ready?')).toBeVisible()
+  await popup.getByRole('textbox', { name: 'Comment' }).fill('Clarify this path.')
+  await popup.getByRole('button', { name: 'Add comment' }).click()
+  await expect(page.getByText('Feedback in this reply: 1 text comment')).toBeVisible()
+  await page.getByRole('button', { name: 'Preview reply' }).click()
+  const preview = page.getByRole('dialog', { name: 'Preview reply' })
+  await expect(preview.locator('blockquote')).toContainText('Ready?')
+  await expect(preview.getByAltText('Screenshot for in-place comment 1')).toBeVisible()
+})
+
+test('keeps the standard page view for an unknown repository plugin', async ({ page }) => {
+  const id = 'demo/unknown-plugin'
+  await page.route('**/api/notebooks', (route) =>
+    route.fulfill({
+      json: [{ id, name: 'Unknown plugin notebook', description: null, issueCount: 1, topics: ['parauta-plugin-unknown'] }],
+    }),
+  )
+  await page.route('**/api/recent-issues', (route) => route.fulfill({ json: [] }))
+  await page.route(`**/api/notebooks/${id}/issues`, (route) =>
+    route.fulfill({
+      json: [
+        {
+          number: 1,
+          title: 'Flow',
+          state: 'open',
+          body: '```mermaid\nflowchart TD\nA[Start] --> B[End]\n```',
+          labels: [],
+          assignee: null,
+          updatedAt: '2026-03-12T09:00:00Z',
+        },
+      ],
+    }),
+  )
+  await page.route(`**/api/notebooks/${id}/issues/1/comments`, (route) =>
+    route.fulfill({ json: [] }),
+  )
+
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Unknown plugin notebook', exact: true }).click()
+  await page.getByRole('button', { name: 'Flow' }).click()
+  await expect(page.locator('.plugin-configuration-notice')).toContainText('unknown or conflicting page plugin topic')
+  await expect(page.locator('.diagram-canvas')).toHaveCount(0)
+  await expect(page.locator('.page-body')).toContainText('flowchart TD')
+})
+
 test('draws on the page and keeps finger gestures for scrolling in pen mode', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: 'Garden journal', exact: true }).click()

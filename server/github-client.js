@@ -298,6 +298,7 @@ function toRepository(repository) {
     name: repository.full_name,
     description: repository.description ?? null,
     issueCount: null,
+    topics: repository.topics ?? [],
   }
 }
 
