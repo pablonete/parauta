@@ -10,7 +10,7 @@ The app maps that topic to an implementation in its own, explicit plugin registr
 
 ## Rendering boundary
 
-A plugin renders only the main content area of an issue page. The host supplies read-only repository, issue, and issue-comment data and owns loading, authentication, navigation, issue history, drawing tools, and reply posting. A plugin must not make authenticated GitHub requests itself or replace those host controls.
+The host passes plugins an optional `onReplyText` callback that appends text to the reply box, so a plugin can start a comment without owning posting. A plugin renders only the main content area of an issue page. The host supplies read-only repository, issue, and issue-comment data and owns loading, authentication, navigation, issue history, drawing tools, and reply posting. A plugin must not make authenticated GitHub requests itself or replace those host controls.
 
 Plugins are bundled with the app and use its supported UI and rendering APIs. They must render untrusted issue and comment content as text, or through a safe Markdown renderer once the host provides one (bodies are plain text today); they must not execute content from issues, comments, or repository metadata as code or raw HTML. Rendered content must remain usable with touch, keyboard, and assistive technology.
 
