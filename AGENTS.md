@@ -99,6 +99,7 @@ Workflows that create or update pull requests with `GITHUB_TOKEN` must explicitl
 ## 9. Self-improvement
 
 - If you find something out of scope (code, features, CI, deployment, this file), open an issue labelled `agent-feedback` instead of expanding your PR.
+- During scheduled intake, triage open `agent-feedback` issues that have no active PR: split unrelated findings into focused issues under the relevant epic, keep new issues in `Backlog` for owner refinement, or close feedback that is already addressed or intentionally not planned with a comment explaining why. Never rewrite the feedback author's text; link the new issues from a comment before closing the original.
 - Factory, CI and deployment improvements are normal work items.
 
 ## 10. Writing conventions
