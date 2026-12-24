@@ -20,7 +20,7 @@ The snapshot below is refreshed by an automated workflow, but it may be out of d
 
 ### In progress
 
-- No issues are currently in progress.
+- [#56 Numbered comments on the image](https://github.com/pablonete/parauta/issues/56) — In review
 
 ### Blocked or awaiting owner action
 
