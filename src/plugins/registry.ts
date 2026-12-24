@@ -1,8 +1,11 @@
 import type { ComponentType } from 'react'
 import DiagramContent from './DiagramContent'
+import VideoContent from './VideoContent'
 
 export interface PagePluginProps {
   text: string
+  // Appends text to the host's reply box; the host still owns posting.
+  onReplyText?: (text: string) => void
 }
 
 export interface PagePlugin {
@@ -11,7 +14,10 @@ export interface PagePlugin {
 }
 
 // Topics only select an entry of this registry; they never load code.
-const PLUGINS: PagePlugin[] = [{ id: 'diagram', Content: DiagramContent }]
+const PLUGINS: PagePlugin[] = [
+  { id: 'diagram', Content: DiagramContent },
+  { id: 'video', Content: VideoContent },
+]
 
 const TOPIC_PREFIX = 'parauta-plugin-'
 

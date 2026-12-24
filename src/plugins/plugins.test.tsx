@@ -1,7 +1,9 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import DiagramContent from './DiagramContent'
 import { parseDiagramBody } from './parse-diagram-body'
+import { formatTimestamp, parseVideoBody } from './parse-video-body'
+import VideoContent from './VideoContent'
 import { selectPlugin } from './registry'
 
 const mermaid = vi.hoisted(() => ({
@@ -22,6 +24,11 @@ describe('selectPlugin', () => {
   it('selects the bundled diagram plugin', () => {
     const selection = selectPlugin(['notes', 'parauta-plugin-diagram'])
     expect(selection.kind === 'plugin' && selection.plugin.id).toBe('diagram')
+  })
+
+  it('selects the bundled video plugin', () => {
+    const selection = selectPlugin(['parauta-plugin-video'])
+    expect(selection.kind === 'plugin' && selection.plugin.id).toBe('video')
   })
 
   it('keeps the standard renderer and explains unknown or multiple plugins', () => {
@@ -67,5 +74,43 @@ describe('DiagramContent', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not render this diagram')
     expect(document.querySelector('img')).toBeNull()
     expect(screen.getByText(/broken <img src=x/)).toBeInTheDocument()
+  })
+})
+
+describe('parseVideoBody', () => {
+  it('turns lines holding only an https media link into videos', () => {
+    expect(parseVideoBody('Watch:\nhttps://example.com/a.mp4?x=1\nafter')).toEqual([
+      { kind: 'text', text: 'Watch:' },
+      { kind: 'video', url: 'https://example.com/a.mp4?x=1' },
+      { kind: 'text', text: 'after' },
+    ])
+  })
+
+  it('keeps unsafe, inline and non-media links as text', () => {
+    for (const line of ['http://example.com/a.mp4', 'javascript:alert(1).mp4', 'see https://example.com/a.mp4', 'https://example.com/page', 'https://example.com/a.mp4"onerror=x']) {
+      expect(parseVideoBody(line)).toEqual([{ kind: 'text', text: line }])
+    }
+  })
+
+  it('formats timestamps', () => {
+    expect(formatTimestamp(0)).toBe('0:00')
+    expect(formatTimestamp(5.9)).toBe('0:05')
+    expect(formatTimestamp(754)).toBe('12:34')
+    expect(formatTimestamp(3725)).toBe('1:02:05')
+    expect(formatTimestamp(Number.NaN)).toBe('0:00')
+  })
+})
+
+describe('VideoContent', () => {
+  afterEach(cleanup)
+
+  it('plays a linked video and offers a timestamped comment', () => {
+    const onReplyText = vi.fn()
+    const { container } = render(<VideoContent text={'Clip\nhttps://example.com/a.mp4'} onReplyText={onReplyText} />)
+    const video = container.querySelector('video')!
+    expect(video.getAttribute('src')).toBe('https://example.com/a.mp4')
+    video.currentTime = 5
+    fireEvent.click(screen.getByRole('button', { name: 'Comment at current time' }))
+    expect(onReplyText).toHaveBeenCalledWith('0:05 ')
   })
 })

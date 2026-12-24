@@ -957,3 +957,28 @@ test('does not paint the collapsed diagram source into the exported page text', 
   expect(painted).not.toContain('flowchart')
   expect(painted).not.toContain('Cliff')
 })
+
+test('comments at a time position of a linked video', async ({ page }) => {
+  await page.route('**/api/notebooks', (route) =>
+    route.fulfill({ json: [{ id: 'demo/clips', name: 'Clips', description: 'Video notes.', topics: ['parauta-plugin-video'], issueCount: 1 }] }),
+  )
+  await page.route('**/api/recent-issues', (route) => route.fulfill({ json: [] }))
+  await page.route('**/api/notebooks/demo/clips/issues', (route) =>
+    route.fulfill({
+      json: [{ number: 1, title: 'Review the cut', state: 'open', labels: [], assignee: null, updatedAt: '2026-05-01T09:00:00Z', body: 'Please review.\n\nhttps://example.com/clip.mp4\n\nThanks.' }],
+    }),
+  )
+  await page.route('**/api/notebooks/demo/clips/issues/1/comments', (route) => route.fulfill({ json: [] }))
+  await page.route('https://example.com/**', (route) => route.abort())
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Clips', exact: true }).click()
+  await page.getByRole('button', { name: 'Review the cut' }).click()
+  await expect(page.locator('video')).toHaveAttribute('src', 'https://example.com/clip.mp4')
+  await expect(page.locator('.page-body')).toContainText('Please review.')
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
+  expect(overflow).toBe(false)
+  const button = page.getByRole('button', { name: 'Comment at current time' })
+  expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  await button.click()
+  await expect(page.getByRole('textbox', { name: 'Reply' })).toHaveValue('0:00 ')
+})

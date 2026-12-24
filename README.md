@@ -6,6 +6,8 @@ Parauta is a notebook for GitHub issues, made for phones and tablets. Each repos
 
 **Plugins:** add the GitHub topic `parauta-plugin-diagram` to a repository and its pages render fenced `mermaid` blocks as diagrams (bundled Mermaid, strict security level); numbered comments can be pinned on them.
 
+**Video:** with the topic `parauta-plugin-video`, a line holding only an `https` link to a direct media file (`.mp4`, `.webm`, …) plays inline, and **Comment at current time** starts your reply with the position, such as `0:05 this photo should last longer`. Other links stay plain text.
+
 **Planned:** other ways to annotate the page image, such as highlights or shapes (drawing, text comments, numbered comments and pasted screenshots already work), more page plugins on the plugin system ([contract](docs/plugin-contract.md)), plus multi-user sign-in. Follow the open issues below for what is coming.
 
 **Project stage:** early development. The app and its workflows are being built in public.
