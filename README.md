@@ -20,7 +20,6 @@ The snapshot below is refreshed by an automated workflow, but it may be out of d
 
 ### In progress
 
-- [#57 Paste a screenshot, then draw and comment on it](https://github.com/pablonete/parauta/issues/57) — In review
 - [#60 Plugin contract](https://github.com/pablonete/parauta/issues/60) — In review
 
 ### Blocked or awaiting owner action
