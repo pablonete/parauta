@@ -412,12 +412,17 @@ body {
   z-index: 30;
 }
 
+.text-comment-trigger,
+.text-comment-actions button {
+  min-height: 44px;
+}
+
 .text-comment-popup {
   display: flex;
   flex-direction: column;
   gap: 8px;
   width: min(320px, calc(100vw - 16px));
-  max-height: calc(100vh - 16px);
+  max-height: calc(100dvh - 16px);
   box-sizing: border-box;
   overflow: auto;
   padding: 12px;
@@ -457,7 +462,7 @@ body {
 
 .reply-text-comment {
   flex: none;
-  margin: 12px 0;
+  margin: 12px 0 0;
   overflow-wrap: anywhere;
 }
 
@@ -569,7 +574,7 @@ body {
   width: min(560px, 100%);
   display: flex;
   flex-direction: column;
-  max-height: 80vh;
+  max-height: 80dvh;
   box-sizing: border-box;
   padding: 20px;
   border: 1px solid #d0d7de;
@@ -583,11 +588,15 @@ body {
   font-size: 20px;
 }
 
-.reply-preview-text {
+.reply-preview-scroll {
   flex: 0 1 auto;
   min-height: 0;
   overflow: auto;
   margin: 16px 0;
+}
+
+.reply-preview-text {
+  margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font: inherit;

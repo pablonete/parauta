@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ThemeProvider } from '@primer/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -287,13 +287,12 @@ describe('App', () => {
     expect(pageBody).not.toBeNull()
     const range = document.createRange()
     range.selectNodeContents(pageBody!.firstChild!)
-    Object.defineProperty(range, 'getBoundingClientRect', {
-      value: () => ({ left: 12, right: 100, top: 20, bottom: 40 }),
-    })
+    Range.prototype.getBoundingClientRect = () =>
+      ({ left: 12, right: 100, top: 20, bottom: 40 }) as DOMRect
     const selection = window.getSelection()!
     selection.removeAllRanges()
     selection.addRange(range)
-    fireEvent.mouseUp(pageBody!)
+    await act(async () => { document.dispatchEvent(new Event('selectionchange')) })
 
     await userEvent.click(screen.getByRole('button', { name: 'Comment on selected text' }))
     const popup = screen.getByRole('dialog', { name: 'Comment on selected text' })

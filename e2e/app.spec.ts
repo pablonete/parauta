@@ -1,4 +1,18 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
+
+// Selects like a user: a real mouse drag ending below the text on desktop-style
+// viewports, and the browser's own selection (as touch handles do) on touch phones.
+async function selectPageText(page: Page) {
+  const box = (await page.locator('.page-body').boundingBox())!
+  await page.mouse.move(box.x + 1, box.y + 4)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width - 1, box.y + box.height + 12, { steps: 8 })
+  await page.mouse.up()
+  if (await page.evaluate(() => window.getSelection()!.toString().trim())) return
+  await page.locator('.page-body').evaluate((element) => {
+    window.getSelection()!.selectAllChildren(element)
+  })
+}
 
 test('lists the notebooks on the home page', async ({ page }) => {
   await page.goto('/')
@@ -113,18 +127,13 @@ test('comments on selected page text and adds the comment to the reply', async (
   await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
   await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
 
-  const selectedText = await page.locator('.page-body').evaluate((element) => {
-    const range = document.createRange()
-    range.selectNodeContents(element)
-    const selection = window.getSelection()!
-    selection.removeAllRanges()
-    selection.addRange(range)
-    element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
-    return selection.toString()
-  })
+  await selectPageText(page)
+  const selectedText = await page.evaluate(() => window.getSelection()!.toString().trim())
+  expect(selectedText).toContain('Move the seedlings')
   const commentButton = page.getByRole('button', { name: 'Comment on selected text' })
   await expect(commentButton).toBeVisible()
   const buttonBox = await commentButton.boundingBox()
+  expect(buttonBox!.height).toBeGreaterThanOrEqual(44)
   const viewport = page.viewportSize()!
   expect(buttonBox!.x).toBeGreaterThanOrEqual(0)
   expect(buttonBox!.x + buttonBox!.width).toBeLessThanOrEqual(viewport.width)
@@ -141,6 +150,29 @@ test('comments on selected page text and adds the comment to the reply', async (
   await expect(preview.getByText(selectedText)).toHaveCount(0)
   await preview.getByRole('button', { name: 'Post reply' }).click()
   await expect.poll(() => postedBody).toEqual({ body: '**Text comment:**\n\nPlease clarify this.' })
+})
+
+test('keeps Cancel and Post reachable when the reply has many long comments', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Garden journal', exact: true }).click()
+  await page.getByRole('button', { name: 'Plant the tomatoes' }).click()
+  for (let i = 0; i < 6; i++) {
+    await selectPageText(page)
+    await page.getByRole('button', { name: 'Comment on selected text' }).click()
+    await page.getByRole('textbox', { name: 'Comment' }).fill(`Comment ${i + 1}: ${'long '.repeat(40)}`)
+    await page.getByRole('button', { name: 'Add comment' }).click()
+  }
+  await page.getByRole('textbox', { name: 'Reply' }).fill('x'.repeat(1500))
+  await page.getByRole('button', { name: 'Preview reply' }).click()
+  const preview = page.getByRole('dialog', { name: 'Preview reply' })
+  for (const name of ['Cancel', 'Post reply']) {
+    const box = (await preview.getByRole('button', { name }).first().boundingBox())!
+    const viewport = page.viewportSize()!
+    expect(box.y).toBeGreaterThanOrEqual(0)
+    expect(box.y + box.height).toBeLessThanOrEqual(viewport.height)
+  }
+  const dialogBox = (await preview.boundingBox())!
+  expect(dialogBox.y + dialogBox.height).toBeLessThanOrEqual(page.viewportSize()!.height)
 })
 
 test('opens the comments panel and expands and collapses each comment', async ({ page }) => {

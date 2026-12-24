@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { Button, Heading, Text } from '@primer/react'
 import {
   parseRepositoryReference,
@@ -519,6 +519,7 @@ function ReplyInput({
             tabIndex={-1}
           >
             <h2 id="reply-preview-title">Preview reply</h2>
+            <div className="reply-preview-scroll">
             {text.trim() && <pre className="reply-preview-text">{text}</pre>}
             {textComments.map((comment, index) => (
               <section key={`${index}:${comment.selectedText}`} className="reply-text-comment">
@@ -526,6 +527,7 @@ function ReplyInput({
                 <p>{comment.body}</p>
               </section>
             ))}
+            </div>
             {error && <p role="alert">{error}</p>}
             <div className="reply-preview-actions">
               <Button
@@ -680,32 +682,73 @@ function PageView({
     commentsPanelTriggerRef.current?.focus()
   }
 
-  const updateTextSelection = () => {
-    const currentSelection = window.getSelection()
-    const selectedText = currentSelection?.toString().trim()
-    const anchor = currentSelection?.anchorNode
-    const body = pageBodyRef.current
-    if (!selectedText || !anchor || !body?.contains(anchor)) {
-      setSelection(null)
-      setCommentPopupOpen(false)
-      return
-    }
-    if (!currentSelection?.rangeCount) return
-    const range = currentSelection?.getRangeAt(0)
-    if (
-      !range ||
-      !body.contains(range.startContainer) ||
-      !body.contains(range.endContainer)
-    ) return
+  const selectionRangeRef = useRef<Range | null>(null)
+  const commentPopupOpenRef = useRef(false)
+  const popupHeightRef = useRef(320)
+  const commentPopupRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    commentPopupOpenRef.current = commentPopupOpen
+  }, [commentPopupOpen])
+  const placeSelection = (range: Range, popupOpen = commentPopupOpenRef.current) => {
     const rect = range.getBoundingClientRect()
-    setCommentPopupOpen(false)
-    setCommentDraft('')
-    setSelection({
-      text: selectedText,
+    const popupHeight = popupOpen ? popupHeightRef.current : 52
+    return {
       left: Math.max(8, Math.min(rect.left, window.innerWidth - 328)),
-      top: Math.max(8, Math.min(rect.bottom + 8, window.innerHeight - 320)),
-    })
+      top: Math.max(8, Math.min(rect.bottom + 8, window.innerHeight - popupHeight - 8)),
+    }
   }
+  useLayoutEffect(() => {
+    const popup = commentPopupRef.current
+    const range = selectionRangeRef.current
+    if (!commentPopupOpen || !popup || !range) return
+    popupHeightRef.current = popup.offsetHeight
+    const position = placeSelection(range, true)
+    setSelection((current) => (current ? { ...current, ...position } : current))
+  }, [commentPopupOpen])
+  useEffect(() => {
+    const handleSelectionChange = () => {
+      if (commentPopupOpenRef.current) return
+      const currentSelection = window.getSelection()
+      const selectedText = currentSelection?.toString().trim()
+      const body = pageBodyRef.current
+      if (!selectedText || !currentSelection?.rangeCount || !body) {
+        selectionRangeRef.current = null
+        setSelection(null)
+        return
+      }
+      const range = currentSelection.getRangeAt(0)
+      if (!body.contains(range.startContainer) || !body.contains(range.endContainer)) {
+        selectionRangeRef.current = null
+        setSelection(null)
+        return
+      }
+      selectionRangeRef.current = range.cloneRange()
+      setCommentDraft('')
+      setSelection({ text: selectedText, ...placeSelection(range) })
+    }
+    document.addEventListener('selectionchange', handleSelectionChange)
+    return () => document.removeEventListener('selectionchange', handleSelectionChange)
+  }, [])
+  const hasSelection = selection !== null
+  useEffect(() => {
+    if (!hasSelection) return
+    const reposition = () => {
+      const range = selectionRangeRef.current
+      if (!range) return
+      const position = placeSelection(range)
+      setSelection((current) =>
+        current && (current.left !== position.left || current.top !== position.top)
+          ? { ...current, ...position }
+          : current,
+      )
+    }
+    window.addEventListener('scroll', reposition, true)
+    window.addEventListener('resize', reposition)
+    return () => {
+      window.removeEventListener('scroll', reposition, true)
+      window.removeEventListener('resize', reposition)
+    }
+  }, [hasSelection])
   useEffect(() => {
     if (!selection) return
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -870,9 +913,6 @@ function PageView({
       <div
         ref={pageBodyRef}
         className="page-body"
-        onMouseUp={updateTextSelection}
-        onKeyUp={updateTextSelection}
-        onTouchEnd={updateTextSelection}
       >
         {selectedComment ? (
           <>
@@ -887,15 +927,15 @@ function PageView({
         <div className="text-comment-anchor" style={{ left: selection.left, top: selection.top }}>
           {!commentPopupOpen && (
             <Button
-              size="small"
               className="text-comment-trigger"
+              onMouseDown={(event) => event.preventDefault()}
               onClick={() => setCommentPopupOpen(true)}
             >
               Comment on selected text
             </Button>
           )}
           {commentPopupOpen && (
-            <div className="text-comment-popup" role="dialog" aria-label="Comment on selected text">
+            <div ref={commentPopupRef} className="text-comment-popup" role="dialog" aria-label="Comment on selected text">
               <p className="text-comment-quote">{selection.text}</p>
               <label htmlFor="selected-text-comment">Comment</label>
               <textarea
