@@ -252,7 +252,7 @@ export function createGitHubClient({
     },
     // The person the issue was assigned to before its current assignee, never
     // the token's own user. Null when there is none.
-    async findReplyBackAssignee(owner, repo, number) {
+    async findReplyBackAssignee(owner, repo, number, { onlyIfAssignedToViewer = false } = {}) {
       const [viewer, issue, events] = await Promise.all([
         requestJson('GET', '/user'),
         requestJson('GET', `${repoPath(owner, repo)}/issues/${number}`),
@@ -260,6 +260,7 @@ export function createGitHubClient({
       ])
       const current = new Set((issue.assignees ?? []).map((user) => user.login.toLowerCase()))
       const me = String(viewer.login ?? '').toLowerCase()
+      if (onlyIfAssignedToViewer && !current.has(me)) return null
       for (const event of events.slice().reverse()) {
         const login = event?.assignee?.login
         if (!['assigned', 'unassigned'].includes(event?.event) || !login) continue

@@ -1141,6 +1141,7 @@ test('the single-user poster accepts comments carrying the pre-upgrade marker', 
 
 function replyBackGitHub({ assignFails = false, timeline } = {}) {
   const calls = []
+  let handedBack = false
   const fetchImpl = async (url, options) => {
     const { pathname } = new URL(url)
     calls.push(`${options.method} ${pathname}`)
@@ -1156,10 +1157,11 @@ function replyBackGitHub({ assignFails = false, timeline } = {}) {
       )
     }
     if (pathname === '/repos/o/r/issues/3' && options.method === 'GET') {
-      return json({ number: 3, assignees: [{ login: 'me' }] })
+      return json({ number: 3, assignees: [{ login: handedBack ? 'alice' : 'me' }] })
     }
     if (pathname === '/repos/o/r/issues/3' && options.method === 'PATCH') {
       calls.push(options.body)
+      if (!assignFails) handedBack = true
       if (assignFails === 'ignored') return json({ number: 3, assignees: [{ login: 'me' }] })
       return assignFails ? json({}, 500) : json({ number: 3, assignees: [{ login: 'Alice' }] })
     }
@@ -1235,11 +1237,46 @@ test('replaying a reply back with an image does not assign the issue again', asy
     assert.equal((await send()).status, 201)
     const patches = () => replyBack.calls.filter((call) => call === 'PATCH /repos/o/r/issues/3').length
     assert.equal(patches(), 1)
-    const lookups = replyBack.calls.length
     const retry = await send()
     assert.equal(retry.status, 200)
     assert.equal(patches(), 1)
-    assert.equal(replyBack.calls.length, lookups)
+    assert.equal(store.comments.length, 1)
+  })
+})
+
+test('retrying a reply back whose comment could not be confirmed still assigns the issue', async () => {
+  const store = fakeCommentStore()
+  const replyBack = replyBackGitHub()
+  let failed = false
+  const fetchImpl = (url, options) => {
+    if (!new URL(url).pathname.endsWith('/comments')) return replyBack.fetchImpl(url, options)
+    // The first lookup after the upload, which confirms it, fails once
+    if (options.method === 'GET' && store.comments.length > 0 && !failed) {
+      failed = true
+      throw new Error('network down')
+    }
+    return store.fetchImpl(url, options)
+  }
+  await withApiServer({ tokenProvider: async () => 't', ...store, fetchImpl }, async (base) => {
+    const send = () =>
+      fetch(`${base}/api/repos/o/r/issues/3/reply-back`, {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: JSON.stringify({
+          requestId: 'request-0004',
+          attachments: [{ contentType: 'image/png', data: pngBase64, alt: 'Drawing' }],
+        }),
+      })
+    const patches = () => replyBack.calls.filter((call) => call === 'PATCH /repos/o/r/issues/3').length
+    assert.equal((await send()).status, 502)
+    assert.equal(store.comments.length, 1)
+    assert.equal(patches(), 0)
+    const retry = await send()
+    assert.equal(retry.status, 201)
+    assert.equal((await retry.json()).assignee, 'alice')
+    assert.equal(patches(), 1)
+    assert.equal((await send()).status, 200)
+    assert.equal(patches(), 1)
     assert.equal(store.comments.length, 1)
   })
 })

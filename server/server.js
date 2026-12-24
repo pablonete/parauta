@@ -231,13 +231,17 @@ async function handleGitHubApi(request, response, github, url, postWithAttachmen
           attachments: parsedAttachments,
           requestId,
         })
-        if (result.duplicate) {
-          sendJson(response, 200, { comment: result.comment, duplicate: true })
-          return true
-        }
         comment = result.comment
-        // The previous attempt left a partial comment, so this one is the first complete post.
-        assignee ??= await github.findReplyBackAssignee(owner, repo, number)
+        if (replay) {
+          // The comment may exist without the assignment (the first attempt
+          // failed after posting), but if the issue is no longer assigned to
+          // this user the first attempt already handed it back: leave it alone.
+          assignee = await github.findReplyBackAssignee(owner, repo, number, { onlyIfAssignedToViewer: true })
+          if (!assignee) {
+            sendJson(response, 200, { comment, duplicate: true })
+            return true
+          }
+        }
       } else {
         comment = await github.createComment(owner, repo, number, body)
       }
