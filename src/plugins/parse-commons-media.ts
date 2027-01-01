@@ -70,7 +70,9 @@ export function parseCommonsVideoResults(payload: unknown): CommonsVideoResult[]
   if (!isRecord(payload)) throw new Error('The media source returned an invalid response.')
   if (isRecord(payload.error)) throw new Error('The media source could not complete the search.')
   const query = payload.query
-  if (!isRecord(query) || !isRecord(query.pages)) return []
+  if (!isRecord(query)) throw new Error('The media source returned an invalid response.')
+  if (query.pages === undefined) return []
+  if (!isRecord(query.pages)) throw new Error('The media source returned an invalid response.')
 
   return Object.values(query.pages)
     .filter(isRecord)

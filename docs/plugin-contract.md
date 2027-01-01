@@ -8,6 +8,10 @@ A repository opts in by adding one GitHub topic in the form `parauta-plugin-<id>
 
 The app maps that topic to an implementation in its own, explicit plugin registry. A topic declares which bundled implementation to use; it is never a URL, package name, script, or permission to load code from the repository. If no plugin topic is present, the app uses the standard issue-page renderer. If the topic is unknown or more than one plugin topic is present, the app keeps the standard renderer and shows a configuration notice.
 
+## Wikimedia Commons video integration
+
+The bundled `commons` plugin is selected with the `parauta-plugin-commons` repository topic. In an issue body, a line such as `commons: ocean rescue` searches Wikimedia Commons for videos. The search term is sent to Wikimedia Commons, so use this directive only when that external request is appropriate. The plugin shows video titles and available license metadata, accepts only direct HTTPS video files hosted by Wikimedia Commons, and uses the bundled video player and timestamped reply action. Search failures and empty results are shown in the page; no authentication or third-party script is used.
+
 ## Rendering boundary
 
 The host passes plugins an optional `onReplyText` callback that appends text to the reply box, so a plugin can start a comment without owning posting. A plugin renders only the main content area of an issue page. The host supplies read-only repository, issue, and issue-comment data and owns loading, authentication, navigation, issue history, drawing tools, and reply posting. A plugin must not make authenticated GitHub requests itself or replace those host controls.

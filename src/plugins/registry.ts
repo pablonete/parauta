@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react'
 import AppContent from './AppContent'
+import CommonsContent from './CommonsContent'
 import DiagramContent from './DiagramContent'
 import VideoContent from './VideoContent'
 
@@ -16,6 +17,7 @@ export interface PagePlugin {
 
 // Topics only select an entry of this registry; they never load code.
 const PLUGINS: PagePlugin[] = [
+  { id: 'commons', Content: CommonsContent },
   { id: 'diagram', Content: DiagramContent },
   { id: 'video', Content: VideoContent },
   { id: 'app', Content: AppContent },

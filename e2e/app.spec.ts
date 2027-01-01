@@ -959,6 +959,57 @@ test('does not paint the collapsed diagram source into the exported page text', 
   expect(painted).not.toContain('Cliff')
 })
 
+test('searches Wikimedia Commons for videos and comments at the current time', async ({ page }) => {
+  await page.route('**/api/notebooks', (route) =>
+    route.fulfill({ json: [{ id: 'demo/commons', name: 'Commons', description: 'Media research.', topics: ['parauta-plugin-commons'], issueCount: 1 }] }),
+  )
+  await page.route('**/api/recent-issues', (route) => route.fulfill({ json: [] }))
+  await page.route('**/api/notebooks/demo/commons/issues', (route) =>
+    route.fulfill({
+      json: [{ number: 1, title: 'Review ocean rescue', state: 'open', labels: [], assignee: null, updatedAt: '2026-05-01T09:00:00Z', body: 'Review this clip.\ncommons: ocean rescue' }],
+    }),
+  )
+  await page.route('**/api/notebooks/demo/commons/issues/1/comments', (route) => route.fulfill({ json: [] }))
+  await page.route('https://commons.wikimedia.org/**', (route) =>
+    route.fulfill({
+      json: {
+        query: {
+          pages: {
+            1: {
+              title: 'File:Ocean.webm',
+              imageinfo: [{
+                url: 'https://upload.wikimedia.org/wikipedia/commons/a/a0/Ocean.webm',
+                descriptionurl: 'https://commons.wikimedia.org/wiki/File:Ocean.webm',
+                extmetadata: { LicenseShortName: { value: 'CC BY-SA 4.0' } },
+              }],
+            },
+          },
+        },
+      },
+    }),
+  )
+  await page.route('https://upload.wikimedia.org/**', (route) =>
+    route.fulfill({ path: 'e2e/fixtures/clip.webm', contentType: 'video/webm' }),
+  )
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Commons', exact: true }).click()
+  await page.getByRole('button', { name: 'Review ocean rescue' }).click()
+  await expect(page.getByRole('heading', { name: 'Wikimedia Commons videos' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Ocean.webm' })).toHaveAttribute(
+    'href',
+    'https://commons.wikimedia.org/wiki/File:Ocean.webm',
+  )
+  await expect(page.getByText('License: CC BY-SA 4.0')).toBeVisible()
+  const video = page.locator('video')
+  await expect(video).toHaveAttribute('src', 'https://upload.wikimedia.org/wikipedia/commons/a/a0/Ocean.webm')
+  await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.readyState)).toBeGreaterThanOrEqual(1)
+  await expect(page.locator('.page-body')).toContainText('Review this clip.')
+  expect((await page.getByRole('button', { name: 'Comment at current time' }).boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  await page.getByRole('button', { name: 'Comment at current time' }).click()
+  await expect(page.getByRole('textbox', { name: 'Reply' })).toHaveValue('0:00 ')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)
+})
+
 test('comments at a time position of a linked video and exports text where it is shown', async ({ page }) => {
   await page.addInitScript(() => {
     const painted: { text: string; y: number }[] = []

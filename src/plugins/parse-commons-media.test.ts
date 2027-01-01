@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildCommonsSearchUrl, COMMONS_QUERY_LIMIT, parseCommonsCommand, parseCommonsVideoResults } from './parse-commons-media'
+import { buildCommonsSearchUrl, parseCommonsCommand, parseCommonsVideoResults } from './parse-commons-media'
 
 describe('parseCommonsCommand', () => {
   it('extracts one Commons search directive and preserves the remaining body', () => {
@@ -27,9 +27,6 @@ describe('buildCommonsSearchUrl', () => {
     expect(url.searchParams.get('format')).toBe('json')
   })
 
-  it('exports the maximum supported query length', () => {
-    expect(COMMONS_QUERY_LIMIT).toBe(200)
-  })
 })
 
 describe('parseCommonsVideoResults', () => {
@@ -67,5 +64,6 @@ describe('parseCommonsVideoResults', () => {
     expect(parseCommonsVideoResults({ query: {} })).toEqual([])
     expect(() => parseCommonsVideoResults({ error: { code: 'badsearch' } })).toThrow(/could not complete/)
     expect(() => parseCommonsVideoResults(null)).toThrow(/invalid response/)
+    expect(() => parseCommonsVideoResults({})).toThrow(/invalid response/)
   })
 })

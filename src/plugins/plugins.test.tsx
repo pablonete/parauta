@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import CommonsContent from './CommonsContent'
 import DiagramContent from './DiagramContent'
 import { parseDiagramBody } from './parse-diagram-body'
 import { formatTimestamp, parseVideoBody } from './parse-video-body'
@@ -26,6 +27,11 @@ describe('selectPlugin', () => {
   it('selects the bundled diagram plugin', () => {
     const selection = selectPlugin(['notes', 'parauta-plugin-diagram'])
     expect(selection.kind === 'plugin' && selection.plugin.id).toBe('diagram')
+  })
+
+  it('selects the bundled Commons plugin', () => {
+    const selection = selectPlugin(['parauta-plugin-commons'])
+    expect(selection.kind === 'plugin' && selection.plugin.id).toBe('commons')
   })
 
   it('selects the bundled video plugin', () => {
@@ -121,6 +127,75 @@ describe('VideoContent', () => {
     video.currentTime = 5
     fireEvent.click(screen.getByRole('button', { name: 'Comment at current time' }))
     expect(onReplyText).toHaveBeenCalledWith('0:05 ')
+  })
+})
+
+describe('CommonsContent', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  it('searches Commons videos and uses the video reply control', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      query: {
+        pages: {
+          1: {
+            title: 'File:Ocean.webm',
+            imageinfo: [{
+              url: 'https://upload.wikimedia.org/wikipedia/commons/a/a0/Ocean.webm',
+              descriptionurl: 'https://commons.wikimedia.org/wiki/File:Ocean.webm',
+              extmetadata: { LicenseShortName: { value: 'CC BY-SA 4.0' } },
+            }],
+          },
+        },
+      },
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } })))
+    const onReplyText = vi.fn()
+    const { container } = render(<CommonsContent text={'Review this.\ncommons: ocean rescue'} onReplyText={onReplyText} />)
+
+    expect(await screen.findByRole('link', { name: 'Ocean.webm' })).toHaveAttribute(
+      'href',
+      'https://commons.wikimedia.org/wiki/File:Ocean.webm',
+    )
+    expect(screen.getByText('License: CC BY-SA 4.0')).toBeInTheDocument()
+    expect(screen.getByText('Review this.')).toBeInTheDocument()
+    const video = container.querySelector('video')!
+    expect(video).toHaveAttribute('src', 'https://upload.wikimedia.org/wikipedia/commons/a/a0/Ocean.webm')
+    video.currentTime = 12
+    fireEvent.click(screen.getByRole('button', { name: 'Comment at current time' }))
+    expect(onReplyText).toHaveBeenCalledWith('0:12 ')
+    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('gsrsearch=filetype%3Avideo'), expect.objectContaining({ signal: expect.any(AbortSignal) }))
+  })
+
+  it('keeps ordinary video rendering without a Commons command', () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const { container } = render(<CommonsContent text="https://example.com/clip.webm" />)
+    expect(container.querySelector('video')).toHaveAttribute('src', 'https://example.com/clip.webm')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('shows explicit errors for invalid searches and network failures', async () => {
+    render(<CommonsContent text="commons:" />)
+    expect(await screen.findByRole('alert')).toHaveTextContent(/add search terms/i)
+    cleanup()
+
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    render(<CommonsContent text={`commons: ${'x'.repeat(201)}`} />)
+    expect(await screen.findByRole('alert')).toHaveTextContent(/200 characters or fewer/)
+    expect(fetchMock).not.toHaveBeenCalled()
+    cleanup()
+
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
+    render(<CommonsContent text="commons: boats" />)
+    expect(await screen.findByRole('alert')).toHaveTextContent(/offline/)
+    cleanup()
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 503 })))
+    render(<CommonsContent text="commons: boats" />)
+    expect(await screen.findByRole('alert')).toHaveTextContent(/HTTP 503/)
   })
 })
 
