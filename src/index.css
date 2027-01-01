@@ -911,8 +911,8 @@ html:has(.reply-dock) {
 .app-frame {
   display: block;
   width: 100%;
-  /* A fixed height keeps the layout identical on screen and in the drawing export. */
-  height: min(70vh, 640px);
+  /* Depends only on width, so the drawing export lays the page out as it was when marked even after rotating. */
+  aspect-ratio: 3 / 4;
   border: 1px solid #d0d7de;
   background: #fff;
 }

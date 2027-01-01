@@ -1058,3 +1058,28 @@ test('embeds a linked app in a sandboxed frame and comments on it', async ({ pag
   await button.click()
   await expect(page.getByRole('textbox', { name: 'Reply' })).toHaveValue('Re https://example.com/app: ')
 })
+
+test('the app frame height does not depend on the viewport height', async ({ page }) => {
+  await page.route('**/api/notebooks', (route) =>
+    route.fulfill({ json: [{ id: 'demo/apps', name: 'Apps', description: 'App notes.', topics: ['parauta-plugin-app'], issueCount: 1 }] }),
+  )
+  await page.route('**/api/recent-issues', (route) => route.fulfill({ json: [] }))
+  await page.route('**/api/notebooks/demo/apps/issues', (route) =>
+    route.fulfill({
+      json: [{ number: 1, title: 'Check the app', state: 'open', labels: [], assignee: null, updatedAt: '2026-05-01T09:00:00Z', body: 'Intro.\n\nhttps://example.com/app\n\nThanks.' }],
+    }),
+  )
+  await page.route('**/api/notebooks/demo/apps/issues/1/comments', (route) => route.fulfill({ json: [] }))
+  await page.route('https://example.com/app', (route) => route.fulfill({ contentType: 'text/html', body: '<p>app</p>' }))
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Apps', exact: true }).click()
+  await page.getByRole('button', { name: 'Check the app' }).click()
+  const frame = page.locator('iframe.app-frame')
+  await expect(frame).toBeVisible()
+  const { width, height } = page.viewportSize()!
+  const before = (await frame.boundingBox())!.height
+  await page.setViewportSize({ width, height: Math.round(height * 0.6) })
+  expect((await frame.boundingBox())!.height).toBe(before)
+  await page.setViewportSize({ width, height: Math.round(height * 1.4) })
+  expect((await frame.boundingBox())!.height).toBe(before)
+})
