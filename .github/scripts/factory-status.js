@@ -9,6 +9,36 @@ function escapeMarkdown(value) {
 }
 
 const MAX_LISTED_ISSUES = 10;
+const LONGEST_TODO_WAIT_DAYS = 14;
+const SLOW_CI_MEDIAN_SECONDS = 10 * 60;
+const MIN_CI_RUNS_FOR_FEEDBACK = 10;
+
+export function median(values) {
+  const sorted = values.filter(Number.isFinite).sort((left, right) => left - right);
+  if (sorted.length === 0) return undefined;
+
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0
+    ? (sorted[middle - 1] + sorted[middle]) / 2
+    : sorted[middle];
+}
+
+export function findFactoryBottlenecks({ oldestTodo, medianCiDurationSeconds, ciRunCount }) {
+  return {
+    oldestTodo: oldestTodo?.daysWaiting >= LONGEST_TODO_WAIT_DAYS ? oldestTodo : undefined,
+    slowCi:
+      ciRunCount >= MIN_CI_RUNS_FOR_FEEDBACK &&
+      medianCiDurationSeconds >= SLOW_CI_MEDIAN_SECONDS
+  };
+}
+
+function formatDuration(seconds) {
+  if (seconds === undefined) return "Not available";
+  const totalSeconds = Math.round(seconds);
+  const minutes = Math.floor(totalSeconds / 60);
+  const remainingSeconds = totalSeconds % 60;
+  return `${minutes}m ${remainingSeconds}s`;
+}
 
 function renderIssues(issues, repositoryUrl, emptyMessage) {
   if (issues.length === 0) {
@@ -30,7 +60,7 @@ function renderIssues(issues, repositoryUrl, emptyMessage) {
   return lines.join("\n");
 }
 
-export function renderFactoryStatus({ repositoryUrl, inProgress, blocked, deployments }) {
+export function renderFactoryStatus({ repositoryUrl, inProgress, blocked, deployments, metrics }) {
   const recentDeployments =
     deployments.length === 0
       ? "- No successful deployments recorded yet."
@@ -38,6 +68,24 @@ export function renderFactoryStatus({ repositoryUrl, inProgress, blocked, deploy
           .map(
             (deployment) =>
               `- [${deployment.sha.slice(0, 7)}](${repositoryUrl}/commit/${deployment.sha}) — ${deployment.date}`
+          )
+          .join("\n");
+  const oldestTodoIssues =
+    metrics.oldestTodoIssues.length === 0
+      ? "- No unblocked Todo issues are waiting."
+      : metrics.oldestTodoIssues
+          .map(
+            (issue) =>
+              `- [#${issue.number} ${escapeMarkdown(issue.title)}](${repositoryUrl}/issues/${issue.number}) — ${issue.daysWaiting} days`
+          )
+          .join("\n");
+  const slowestCiRuns =
+    metrics.slowestCiRuns.length === 0
+      ? "- No completed CI runs recorded yet."
+      : metrics.slowestCiRuns
+          .map(
+            (run) =>
+              `- [${run.sha.slice(0, 7)}](${run.url}) — ${formatDuration(run.durationSeconds)}`
           )
           .join("\n");
 
@@ -49,6 +97,20 @@ export function renderFactoryStatus({ repositoryUrl, inProgress, blocked, deploy
     "### Blocked or awaiting owner action",
     "",
     renderIssues(blocked, repositoryUrl, "No issues are currently blocked or awaiting owner action."),
+    "",
+    "### Factory metrics",
+    "",
+    `- Median issue lead time (last 90 days): ${metrics.medianLeadTimeDays === undefined ? "Not available" : `${metrics.medianLeadTimeDays} days`}.`,
+    `- Median CI duration (last 30 runs): ${formatDuration(metrics.medianCiDurationSeconds)}.`,
+    `- Failed deploy workflow runs (last 30 days): ${metrics.failedDeployRuns}.`,
+    "",
+    "#### Longest-waiting unblocked Todo issues",
+    "",
+    oldestTodoIssues,
+    "",
+    "#### Slowest recent CI runs",
+    "",
+    slowestCiRuns,
     "",
     "### Recently deployed",
     "",

@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { renderFactoryStatus, replaceFactoryStatus } from "../.github/scripts/factory-status.js";
+import {
+  findFactoryBottlenecks,
+  median,
+  renderFactoryStatus,
+  replaceFactoryStatus
+} from "../.github/scripts/factory-status.js";
+
+const emptyMetrics = {
+  medianLeadTimeDays: undefined,
+  medianCiDurationSeconds: undefined,
+  failedDeployRuns: 0,
+  oldestTodoIssues: [],
+  slowestCiRuns: []
+};
 
 describe("renderFactoryStatus", () => {
   it("renders escaped issue titles, states, and deployments", () => {
@@ -7,7 +20,14 @@ describe("renderFactoryStatus", () => {
       repositoryUrl: "https://github.com/pablonete/parauta",
       inProgress: [{ number: 21, title: "README [status] <img>", status: "In review" }],
       blocked: [{ number: 19, title: "Protect main" }],
-      deployments: [{ sha: "1234567890abcdef", date: "2026-12-23" }]
+      deployments: [{ sha: "1234567890abcdef", date: "2026-12-23" }],
+      metrics: {
+        medianLeadTimeDays: 4.5,
+        medianCiDurationSeconds: 125,
+        failedDeployRuns: 2,
+        oldestTodoIssues: [{ number: 42, title: "A [slow] issue", daysWaiting: 18 }],
+        slowestCiRuns: [{ sha: "abcdef1234567890", url: "https://github.com/actions/runs/123", durationSeconds: 745 }]
+      }
     });
 
     expect(status).toContain(
@@ -15,6 +35,11 @@ describe("renderFactoryStatus", () => {
     );
     expect(status).toContain("[#19 Protect main](https://github.com/pablonete/parauta/issues/19)");
     expect(status).toContain("[1234567](https://github.com/pablonete/parauta/commit/1234567890abcdef) — 2026-12-23");
+    expect(status).toContain("Median issue lead time (last 90 days): 4.5 days.");
+    expect(status).toContain("Median CI duration (last 30 runs): 2m 5s.");
+    expect(status).toContain("Failed deploy workflow runs (last 30 days): 2.");
+    expect(status).toContain("[#42 A \\[slow\\] issue](https://github.com/pablonete/parauta/issues/42) — 18 days");
+    expect(status).toContain("[abcdef1](https://github.com/actions/runs/123) — 12m 25s");
   });
 
   it("caps long lists and links to the remaining issues", () => {
@@ -23,7 +48,8 @@ describe("renderFactoryStatus", () => {
       repositoryUrl: "https://github.com/pablonete/parauta",
       inProgress: [],
       blocked,
-      deployments: []
+      deployments: [],
+      metrics: emptyMetrics
     });
 
     expect(status).toContain("[#10 Issue]");
@@ -36,12 +62,44 @@ describe("renderFactoryStatus", () => {
       repositoryUrl: "https://github.com/pablonete/parauta",
       inProgress: [],
       blocked: [],
-      deployments: []
+      deployments: [],
+      metrics: emptyMetrics
     });
 
     expect(status).toContain("No issues are currently in progress.");
     expect(status).toContain("No issues are currently blocked or awaiting owner action.");
     expect(status).toContain("No successful deployments recorded yet.");
+    expect(status).toContain("No unblocked Todo issues are waiting.");
+    expect(status).toContain("No completed CI runs recorded yet.");
+    expect(status).toContain("Median issue lead time (last 90 days): Not available.");
+  });
+});
+
+describe("factory metric helpers", () => {
+  it("calculates a median and ignores non-finite values", () => {
+    expect(median([7, 1, 5, Number.NaN])).toBe(5);
+    expect(median([1, 5, 3, 7])).toBe(4);
+    expect(median([])).toBeUndefined();
+  });
+
+  it("flags only persistent or actionable bottlenecks", () => {
+    expect(
+      findFactoryBottlenecks({
+        oldestTodo: { number: 4, title: "Old issue", daysWaiting: 14 },
+        medianCiDurationSeconds: 600,
+        ciRunCount: 10
+      })
+    ).toEqual({
+      oldestTodo: { number: 4, title: "Old issue", daysWaiting: 14 },
+      slowCi: true
+    });
+    expect(
+      findFactoryBottlenecks({
+        oldestTodo: { number: 4, title: "Recent issue", daysWaiting: 13 },
+        medianCiDurationSeconds: 900,
+        ciRunCount: 9
+      })
+    ).toEqual({ oldestTodo: undefined, slowCi: false });
   });
 });
 
