@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import type { PagePluginProps } from './registry'
 import VideoContent from './VideoContent'
 import {
@@ -18,10 +18,12 @@ function searchErrorMessage(error: unknown): string {
   return 'The search request failed.'
 }
 
-export default function CommonsContent({ text, onReplyText }: PagePluginProps) {
-  const command = parseCommonsCommand(text)
+const settled = new Map<string, SearchState>()
+
+export default function CommonsContent({ text, onReplyText, onBusyChange, isDescription }: PagePluginProps) {
+  const command = isDescription ? parseCommonsCommand(text) : { query: null, text }
   const query = command.query
-  const [search, setSearch] = useState<SearchState | null>(null)
+  const [search, setSearch] = useState<SearchState | null>(() => (query === null ? null : settled.get(query) ?? null))
   const queryError = query === null
     ? null
     : !query.trim()
@@ -30,8 +32,15 @@ export default function CommonsContent({ text, onReplyText }: PagePluginProps) {
         ? `Keep Wikimedia Commons searches to ${COMMONS_QUERY_LIMIT} characters or fewer.`
         : null
 
+  const currentSearch = search?.query === query ? search : null
+  const busy = query !== null && queryError === null && !currentSearch
+  useLayoutEffect(() => {
+    onBusyChange?.(busy)
+    return () => onBusyChange?.(false)
+  }, [busy, onBusyChange])
+
   useEffect(() => {
-    if (query === null || queryError !== null) return
+    if (query === null || queryError !== null || settled.has(query)) return
 
     const controller = new AbortController()
     fetch(buildCommonsSearchUrl(query), { signal: controller.signal })
@@ -41,7 +50,9 @@ export default function CommonsContent({ text, onReplyText }: PagePluginProps) {
       })
       .then((payload: unknown) => {
         if (!controller.signal.aborted) {
-          setSearch({ query, status: 'ready', results: parseCommonsVideoResults(payload) })
+          const ready: SearchState = { query, status: 'ready', results: parseCommonsVideoResults(payload) }
+          settled.set(query, ready)
+          setSearch(ready)
         }
       })
       .catch((error: unknown) => {
@@ -51,14 +62,14 @@ export default function CommonsContent({ text, onReplyText }: PagePluginProps) {
     return () => controller.abort()
   }, [query, queryError])
 
-  const currentSearch = search?.query === query ? search : null
+  const multiple = currentSearch?.status === 'ready' && currentSearch.results.length > 1
   return (
     <>
       {query !== null && (
         <section className="commons-search" aria-labelledby="commons-search-title">
           <h2 id="commons-search-title">Wikimedia Commons videos</h2>
           {queryError && <p role="alert">Could not search Wikimedia Commons: {queryError}</p>}
-          {!queryError && !currentSearch && <p role="status">Searching Wikimedia Commons…</p>}
+          {!queryError && !currentSearch && <p role="status" aria-busy="true">Searching Wikimedia Commons…</p>}
           {currentSearch?.status === 'error' && <p role="alert">Could not search Wikimedia Commons: {currentSearch.message}</p>}
           {currentSearch?.status === 'ready' && currentSearch.results.length === 0 && (
             <p role="status">No videos found for “{query}”. Try another search.</p>
@@ -71,7 +82,10 @@ export default function CommonsContent({ text, onReplyText }: PagePluginProps) {
                   : result.title}
               </h3>
               {result.license && <p className="commons-license">License: {result.license}</p>}
-              <VideoContent text={result.url} onReplyText={onReplyText} />
+              <VideoContent
+                text={result.url}
+                onReplyText={onReplyText && ((reply) => onReplyText(multiple ? `${result.title} ${reply}` : reply))}
+              />
             </article>
           ))}
         </section>

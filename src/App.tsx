@@ -757,8 +757,11 @@ function PageView({
   const pluginSelection = selectPlugin(notebook.topics)
   const insertRef = useRef<((text: string) => void) | null>(null)
   const insertReplyText = (value: string) => insertRef.current?.(value)
-  const renderBody = (text: string) =>
-    pluginSelection.kind === 'plugin' ? <pluginSelection.plugin.Content text={text} onReplyText={insertReplyText} /> : text
+  const [pluginBusy, setPluginBusy] = useState(false)
+  const renderBody = (text: string, isDescription = false) =>
+    pluginSelection.kind === 'plugin'
+      ? <pluginSelection.plugin.Content text={text} onReplyText={insertReplyText} onBusyChange={setPluginBusy} isDescription={isDescription} />
+      : text
   const selectHistoryEntry = (id: number | null) => {
     setSelectedCommentId(id)
     setDrawingPage(null)
@@ -1075,7 +1078,7 @@ function PageView({
         )}
       </header>
       {pluginSelection.kind === 'notice' && <p role="status" className="plugin-notice">{pluginSelection.message}</p>}
-      <PageDrawing key={`${selectedCommentId ?? 'description'}:${drawingVersion}`} onExportChange={handleExportChange} onModeChange={(mode) => setDrawingPage(mode === 'read' ? null : (selectedCommentId ?? 'description'))}>
+      <PageDrawing key={`${selectedCommentId ?? 'description'}:${drawingVersion}`} markingDisabled={pluginBusy} onExportChange={handleExportChange} onModeChange={(mode) => setDrawingPage(mode === 'read' ? null : (selectedCommentId ?? 'description'))}>
         <div ref={pageBodyRef} className="page-body">
           {selectedComment ? (
             <>
@@ -1083,7 +1086,7 @@ function PageView({
               {renderBody(selectedComment.body || 'No comment text.')}
             </>
           ) : (
-            renderBody(page.body?.trim() || 'No description.')
+            renderBody(page.body?.trim() || 'No description.', true)
           )}
         </div>
       </PageDrawing>

@@ -152,7 +152,7 @@ describe('CommonsContent', () => {
       },
     }), { status: 200, headers: { 'Content-Type': 'application/json' } })))
     const onReplyText = vi.fn()
-    const { container } = render(<CommonsContent text={'Review this.\ncommons: ocean rescue'} onReplyText={onReplyText} />)
+    const { container } = render(<CommonsContent isDescription text={'Review this.\ncommons: ocean rescue'} onReplyText={onReplyText} />)
 
     expect(await screen.findByRole('link', { name: 'Ocean.webm' })).toHaveAttribute(
       'href',
@@ -177,24 +177,24 @@ describe('CommonsContent', () => {
   })
 
   it('shows explicit errors for invalid searches and network failures', async () => {
-    render(<CommonsContent text="commons:" />)
+    render(<CommonsContent isDescription text="commons:" />)
     expect(await screen.findByRole('alert')).toHaveTextContent(/add search terms/i)
     cleanup()
 
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
-    render(<CommonsContent text={`commons: ${'x'.repeat(201)}`} />)
+    render(<CommonsContent isDescription text={`commons: ${'x'.repeat(201)}`} />)
     expect(await screen.findByRole('alert')).toHaveTextContent(/200 characters or fewer/)
     expect(fetchMock).not.toHaveBeenCalled()
     cleanup()
 
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
-    render(<CommonsContent text="commons: boats" />)
+    render(<CommonsContent isDescription text="commons: boats" />)
     expect(await screen.findByRole('alert')).toHaveTextContent(/offline/)
     cleanup()
 
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 503 })))
-    render(<CommonsContent text="commons: boats" />)
+    render(<CommonsContent isDescription text="commons: boats" />)
     expect(await screen.findByRole('alert')).toHaveTextContent(/HTTP 503/)
   })
 })

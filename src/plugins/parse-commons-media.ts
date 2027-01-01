@@ -66,6 +66,10 @@ function plainMetadata(value: unknown): string | null {
   return text ? text.slice(0, 120) : null
 }
 
+function rank(page: Record<string, unknown>): number {
+  return typeof page.index === 'number' ? page.index : Number.MAX_SAFE_INTEGER
+}
+
 export function parseCommonsVideoResults(payload: unknown): CommonsVideoResult[] {
   if (!isRecord(payload)) throw new Error('The media source returned an invalid response.')
   if (isRecord(payload.error)) throw new Error('The media source could not complete the search.')
@@ -76,6 +80,7 @@ export function parseCommonsVideoResults(payload: unknown): CommonsVideoResult[]
 
   return Object.values(query.pages)
     .filter(isRecord)
+    .sort((a, b) => rank(a) - rank(b))
     .flatMap((page) => {
       if (typeof page.title !== 'string' || !Array.isArray(page.imageinfo)) return []
       const info = page.imageinfo[0]

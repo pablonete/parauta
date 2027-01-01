@@ -1010,6 +1010,39 @@ test('searches Wikimedia Commons for videos and comments at the current time', a
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)
 })
 
+test('keeps marking disabled until the Commons search has loaded', async ({ page }) => {
+  await page.route('**/api/notebooks', (route) =>
+    route.fulfill({ json: [{ id: 'demo/commons', name: 'Commons', description: 'Media research.', topics: ['parauta-plugin-commons'], issueCount: 1 }] }),
+  )
+  await page.route('**/api/recent-issues', (route) => route.fulfill({ json: [] }))
+  await page.route('**/api/notebooks/demo/commons/issues', (route) =>
+    route.fulfill({
+      json: [{ number: 1, title: 'Review waves', state: 'open', labels: [], assignee: null, updatedAt: '2026-05-01T09:00:00Z', body: 'Review this clip.\ncommons: slow waves' }],
+    }),
+  )
+  await page.route('**/api/notebooks/demo/commons/issues/1/comments', (route) => route.fulfill({ json: [] }))
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  await page.route('https://commons.wikimedia.org/**', async (route) => {
+    await gate
+    await route.fulfill({
+      json: { query: { pages: { 1: { title: 'File:Waves.webm', index: 1, imageinfo: [{ url: 'https://upload.wikimedia.org/wikipedia/commons/a/a0/Waves.webm' }] } } } },
+    })
+  })
+  await page.route('https://upload.wikimedia.org/**', (route) =>
+    route.fulfill({ path: 'e2e/fixtures/clip.webm', contentType: 'video/webm' }),
+  )
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Commons', exact: true }).click()
+  await page.getByRole('button', { name: 'Review waves' }).click()
+  await expect(page.getByText('Searching Wikimedia Commons')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Add numbered comment' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Draw with pen' })).toBeDisabled()
+  release()
+  await expect(page.locator('video')).toHaveCount(1)
+  await expect(page.getByRole('button', { name: 'Add numbered comment' })).toBeEnabled()
+})
+
 test('comments at a time position of a linked video and exports text where it is shown', async ({ page }) => {
   await page.addInitScript(() => {
     const painted: { text: string; y: number }[] = []

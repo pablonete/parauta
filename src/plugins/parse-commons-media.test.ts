@@ -60,6 +60,17 @@ describe('parseCommonsVideoResults', () => {
     }])
   })
 
+  it('orders results by search rank before keeping the first few', () => {
+    const page = (id: number, index: number) => ({
+      title: `File:Clip${index}.webm`,
+      index,
+      imageinfo: [{ url: `https://upload.wikimedia.org/wikipedia/commons/a/a0/Clip${index}.webm` }],
+    })
+    const pages = Object.fromEntries([9, 8, 7, 6, 5, 4, 3, 2, 1].map((index, id) => [id + 1, page(id + 1, index)]))
+    expect(parseCommonsVideoResults({ query: { pages } }).map((result) => result.title))
+      .toEqual(['Clip1.webm', 'Clip2.webm', 'Clip3.webm', 'Clip4.webm', 'Clip5.webm'])
+  })
+
   it('returns no results when the search has no pages and reports API errors', () => {
     expect(parseCommonsVideoResults({ query: {} })).toEqual([])
     expect(() => parseCommonsVideoResults({ error: { code: 'badsearch' } })).toThrow(/could not complete/)
