@@ -45,7 +45,7 @@ The snapshot below is refreshed by an automated workflow, but it may be out of d
 - Median CI duration (last 30 runs): Not available.
 - Failed deploy workflow runs (last 30 days): Not available.
 
-#### Longest-waiting unblocked Todo issues
+#### Unblocked Todo issues without recent updates
 
 - Not available until the automated refresh runs.
 
@@ -62,7 +62,7 @@ The snapshot below is refreshed by an automated workflow, but it may be out of d
 - [d54223d](https://github.com/pablonete/parauta/commit/d54223d0f91ae11d59ce6608e8926ba8fac9ccf2) — 2027-01-01
 <!-- factory-status:end -->
 
-The snapshot tracks the median time from issue opening to closure (excluding epics and not-planned issues), the median duration of recent successful main-branch CI runs (ignoring README snapshot commits, so merging the bot PR does not change the metrics), failed deploy workflow runs, and the longest-waiting unblocked Todo issues, counted from their latest move into Todo (or their last update when no status event exists). It opens an `agent-feedback` issue when an unblocked Todo issue has waited at least 14 days or the median CI duration is at least 10 minutes across at least 10 runs, and does not reopen one that is open or was closed in the last 30 days. The deploy workflow continues to open an issue for a failed deployment health check.
+The snapshot tracks the median time from issue opening to closure (excluding epics and not-planned issues), the median duration of recent successful main-branch CI runs (ignoring README snapshot commits, so merging the bot PR does not change the metrics), failed deploy workflow runs, and the unblocked Todo issues with the oldest last update. Days since last update is only a proxy for time waiting in Todo, because GitHub does not record when an issue moved to Todo. It opens an `agent-feedback` issue when an unblocked Todo issue has not been updated for at least 14 days or the median CI duration is at least 10 minutes across at least 10 runs, and does not reopen one that is open or was closed in the last 30 days. The deploy workflow continues to open an issue for a failed deployment health check.
 
 ## How the project is built
 

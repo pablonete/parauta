@@ -25,7 +25,7 @@ export function median(values) {
 
 export function findFactoryBottlenecks({ oldestTodo, medianCiDurationSeconds, ciRunCount }) {
   return {
-    oldestTodo: oldestTodo?.daysWaiting >= LONGEST_TODO_WAIT_DAYS ? oldestTodo : undefined,
+    oldestTodo: oldestTodo?.daysSinceUpdate >= LONGEST_TODO_WAIT_DAYS ? oldestTodo : undefined,
     slowCi:
       ciRunCount >= MIN_CI_RUNS_FOR_FEEDBACK &&
       medianCiDurationSeconds >= SLOW_CI_MEDIAN_SECONDS
@@ -55,15 +55,6 @@ export function selectCiRuns(runs, limit = 30) {
     }));
 }
 
-// Latest move into Todo; falls back to the last update so newly approved old
-// issues do not trigger an immediate alert when no status event is available.
-export function todoWaitingSince({ statusEvents = [], updatedAt }) {
-  const moves = statusEvents
-    .filter((event) => event?.status === "Todo" && event.createdAt)
-    .map((event) => Date.parse(event.createdAt));
-  return moves.length > 0 ? Math.max(...moves) : Date.parse(updatedAt);
-}
-
 // Feedback is skipped while an issue with the same title is open or was closed
 // within the cooldown, so closing one while the condition persists never spams.
 export function planFactoryFeedback({ bottlenecks, existingIssues, ciRunCount, medianCiDurationSeconds, repositoryUrl, now }) {
@@ -78,7 +69,7 @@ export function planFactoryFeedback({ bottlenecks, existingIssues, ciRunCount, m
     const issue = bottlenecks.oldestTodo;
     feedback.push({
       title: `Factory lead-time bottleneck: #${issue.number}`,
-      body: `Unblocked Todo issue [#${issue.number} ${escapeMarkdown(issue.title)}](${repositoryUrl}/issues/${issue.number}) has been waiting ${issue.daysWaiting} days. The factory review threshold is ${LONGEST_TODO_WAIT_DAYS} days.\n\nInvestigate the blocker in delivery flow and propose an improvement.`
+      body: `Unblocked Todo issue [#${issue.number} ${escapeMarkdown(issue.title)}](${repositoryUrl}/issues/${issue.number}) has not been updated for ${issue.daysSinceUpdate} days (a proxy for time waiting in Todo). The factory review threshold is ${LONGEST_TODO_WAIT_DAYS} days.\n\nInvestigate the blocker in delivery flow and propose an improvement.`
     });
   }
   if (bottlenecks.slowCi) {
@@ -134,7 +125,7 @@ export function renderFactoryStatus({ repositoryUrl, inProgress, blocked, deploy
       : metrics.oldestTodoIssues
           .map(
             (issue) =>
-              `- [#${issue.number} ${escapeMarkdown(issue.title)}](${repositoryUrl}/issues/${issue.number}) — ${issue.daysWaiting} days`
+              `- [#${issue.number} ${escapeMarkdown(issue.title)}](${repositoryUrl}/issues/${issue.number}) — ${issue.daysSinceUpdate} days since last update`
           )
           .join("\n");
   const slowestCiRuns =
@@ -162,7 +153,7 @@ export function renderFactoryStatus({ repositoryUrl, inProgress, blocked, deploy
     `- Median CI duration (last 30 runs): ${formatDuration(metrics.medianCiDurationSeconds)}.`,
     `- Failed deploy workflow runs (last 30 days): ${metrics.failedDeployRuns}.`,
     "",
-    "#### Longest-waiting unblocked Todo issues",
+    "#### Unblocked Todo issues without recent updates",
     "",
     oldestTodoIssues,
     "",

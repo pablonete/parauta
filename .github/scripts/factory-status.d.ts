@@ -10,7 +10,7 @@ export interface FactoryDeployment {
 }
 
 export interface FactoryMetricIssue extends FactoryIssue {
-  daysWaiting: number;
+  daysSinceUpdate: number;
 }
 
 export interface FactoryCiRun {
@@ -51,11 +51,6 @@ export function replaceFactoryStatus(readme: string, status: string): string;
 export const FEEDBACK_COOLDOWN_DAYS: number;
 
 export function selectCiRuns(runs: unknown[], limit?: number): FactoryCiRun[];
-
-export function todoWaitingSince(input: {
-  statusEvents?: { status?: string; createdAt?: string }[];
-  updatedAt: string;
-}): number;
 
 export function planFactoryFeedback(input: {
   bottlenecks: { oldestTodo?: FactoryMetricIssue; slowCi: boolean };

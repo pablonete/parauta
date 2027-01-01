@@ -40,7 +40,6 @@ jobs:
               planFactoryFeedback,
               renderFactoryStatus,
               selectCiRuns,
-              todoWaitingSince,
               replaceFactoryStatus
             } = await import(`${process.env.GITHUB_WORKSPACE}/.github/scripts/factory-status.js`);
             const { owner, repo } = context.repo;
@@ -66,9 +65,6 @@ jobs:
                         title
                         updatedAt
                         status { name }
-                        timelineItems(last: 20, itemTypes: [PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]) {
-                          nodes { ... on ProjectV2ItemStatusChangedEvent { createdAt status } }
-                        }
                         assignees(first: 20) { nodes { login } }
                         subIssuesSummary { total }
                         blockedBy(first: 50) { nodes { number state } }
@@ -129,12 +125,9 @@ jobs:
               .map((issue) => ({
                 number: issue.number,
                 title: issue.title,
-                daysWaiting: Math.floor(
-                  (now - todoWaitingSince({ statusEvents: issue.timelineItems.nodes, updatedAt: issue.updatedAt })) /
-                    86_400_000
-                )
+                daysSinceUpdate: Math.floor((now - Date.parse(issue.updatedAt)) / 86_400_000)
               }))
-              .sort((left, right) => right.daysWaiting - left.daysWaiting);
+              .sort((left, right) => right.daysSinceUpdate - left.daysSinceUpdate);
             const oldestTodo = waitingTodoIssues[0];
 
             const leadTimeCutoff = now - 90 * 86_400_000;
@@ -225,14 +218,18 @@ jobs:
               now
             });
             for (const item of feedback) {
-              await github.rest.issues.create({
-                owner,
-                repo,
-                title: item.title,
-                body: item.body,
-                labels: ["agent-feedback"]
-              });
-              core.info(`Opened factory metrics feedback: ${item.title}`);
+              try {
+                await github.rest.issues.create({
+                  owner,
+                  repo,
+                  title: item.title,
+                  body: item.body,
+                  labels: ["agent-feedback"]
+                });
+                core.info(`Opened factory metrics feedback: ${item.title}`);
+              } catch (error) {
+                core.warning(`Could not open factory metrics feedback "${item.title}": ${error.message}`);
+              }
             }
 
             const { data: deployments } = await github.rest.repos.listDeployments({

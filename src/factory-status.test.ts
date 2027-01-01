@@ -5,7 +5,6 @@ import {
   planFactoryFeedback,
   renderFactoryStatus,
   selectCiRuns,
-  todoWaitingSince,
   replaceFactoryStatus
 } from "../.github/scripts/factory-status.js";
 
@@ -28,7 +27,7 @@ describe("renderFactoryStatus", () => {
         medianLeadTimeDays: 4.5,
         medianCiDurationSeconds: 125,
         failedDeployRuns: 2,
-        oldestTodoIssues: [{ number: 42, title: "A [slow] issue", daysWaiting: 18 }],
+        oldestTodoIssues: [{ number: 42, title: "A [slow] issue", daysSinceUpdate: 18 }],
         slowestCiRuns: [{ sha: "abcdef1234567890", url: "https://github.com/actions/runs/123", durationSeconds: 745 }]
       }
     });
@@ -41,7 +40,7 @@ describe("renderFactoryStatus", () => {
     expect(status).toContain("Median issue lead time (last 90 days): 4.5 days.");
     expect(status).toContain("Median CI duration (last 30 runs): 2m 5s.");
     expect(status).toContain("Failed deploy workflow runs (last 30 days): 2.");
-    expect(status).toContain("[#42 A \\[slow\\] issue](https://github.com/pablonete/parauta/issues/42) — 18 days");
+    expect(status).toContain("[#42 A \\[slow\\] issue](https://github.com/pablonete/parauta/issues/42) — 18 days since last update");
     expect(status).toContain("[abcdef1](https://github.com/actions/runs/123) — 12m 25s");
   });
 
@@ -88,17 +87,17 @@ describe("factory metric helpers", () => {
   it("flags only persistent or actionable bottlenecks", () => {
     expect(
       findFactoryBottlenecks({
-        oldestTodo: { number: 4, title: "Old issue", daysWaiting: 14 },
+        oldestTodo: { number: 4, title: "Old issue", daysSinceUpdate: 14 },
         medianCiDurationSeconds: 600,
         ciRunCount: 10
       })
     ).toEqual({
-      oldestTodo: { number: 4, title: "Old issue", daysWaiting: 14 },
+      oldestTodo: { number: 4, title: "Old issue", daysSinceUpdate: 14 },
       slowCi: true
     });
     expect(
       findFactoryBottlenecks({
-        oldestTodo: { number: 4, title: "Recent issue", daysWaiting: 13 },
+        oldestTodo: { number: 4, title: "Recent issue", daysSinceUpdate: 13 },
         medianCiDurationSeconds: 900,
         ciRunCount: 9
       })
@@ -137,7 +136,7 @@ describe("replaceFactoryStatus", () => {
 describe("factory feedback planning", () => {
   const now = Date.parse("2027-01-01T00:00:00Z");
   const input = {
-    bottlenecks: { oldestTodo: { number: 4, title: "Old [issue]", daysWaiting: 20 }, slowCi: true },
+    bottlenecks: { oldestTodo: { number: 4, title: "Old [issue]", daysSinceUpdate: 20 }, slowCi: true },
     ciRunCount: 12,
     medianCiDurationSeconds: 700,
     repositoryUrl: "https://github.com/pablonete/parauta",
@@ -193,21 +192,5 @@ describe("factory metric inputs", () => {
         run({ head_commit: { message: "Update factory status in README (#9)" } })
       ])
     ).toEqual([{ sha: "abc", url: "https://example.com/run", durationSeconds: 120 }]);
-  });
-
-  it("counts waiting time from the latest move into Todo", () => {
-    expect(
-      todoWaitingSince({
-        statusEvents: [
-          { status: "Todo", createdAt: "2026-12-01T00:00:00Z" },
-          { status: "In progress", createdAt: "2026-12-05T00:00:00Z" },
-          { status: "Todo", createdAt: "2026-12-10T00:00:00Z" }
-        ],
-        updatedAt: "2026-12-20T00:00:00Z"
-      })
-    ).toBe(Date.parse("2026-12-10T00:00:00Z"));
-    expect(todoWaitingSince({ statusEvents: [], updatedAt: "2026-12-20T00:00:00Z" })).toBe(
-      Date.parse("2026-12-20T00:00:00Z")
-    );
   });
 });
