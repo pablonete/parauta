@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react'
 import AppContent from './AppContent'
+import CommonsContent from './CommonsContent'
 import DiagramContent from './DiagramContent'
 import VideoContent from './VideoContent'
 
@@ -7,6 +8,10 @@ export interface PagePluginProps {
   text: string
   // Appends text to the host's reply box; the host still owns posting.
   onReplyText?: (text: string) => void
+  // True while the plugin is still loading content that moves the page, so marks would land wrongly.
+  onBusyChange?: (busy: boolean) => void
+  // True for the issue description; plugin commands are only read there.
+  isDescription?: boolean
 }
 
 export interface PagePlugin {
@@ -16,6 +21,7 @@ export interface PagePlugin {
 
 // Topics only select an entry of this registry; they never load code.
 const PLUGINS: PagePlugin[] = [
+  { id: 'commons', Content: CommonsContent },
   { id: 'diagram', Content: DiagramContent },
   { id: 'video', Content: VideoContent },
   { id: 'app', Content: AppContent },

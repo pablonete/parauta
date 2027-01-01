@@ -38,8 +38,10 @@ export default function PageDrawing({
   children,
   onModeChange,
   onExportChange,
+  markingDisabled = false,
 }: {
   children: ReactNode
+  markingDisabled?: boolean
   onModeChange?: (mode: Mode) => void
   onExportChange?: (drawing: DrawingExport | null) => void
 }) {
@@ -235,9 +237,9 @@ export default function PageDrawing({
     <>
       <div className="drawing-controls" aria-label="Drawing controls">
         <Button aria-pressed={mode === 'read'} onClick={() => setMode('read')}>Read</Button>
-        <Button aria-pressed={mode === 'pen'} onClick={() => setMode('pen')}>Draw with pen</Button>
-        <Button aria-pressed={mode === 'finger'} onClick={() => setMode('finger')}>Draw with finger</Button>
-        <Button aria-pressed={mode === 'comment'} onClick={() => setMode('comment')}>Add numbered comment</Button>
+        <Button aria-pressed={mode === 'pen'} disabled={markingDisabled} onClick={() => setMode('pen')}>Draw with pen</Button>
+        <Button aria-pressed={mode === 'finger'} disabled={markingDisabled} onClick={() => setMode('finger')}>Draw with finger</Button>
+        <Button aria-pressed={mode === 'comment'} disabled={markingDisabled} onClick={() => setMode('comment')}>Add numbered comment</Button>
         <Button
           disabled={strokes.length === 0}
           onClick={() => {

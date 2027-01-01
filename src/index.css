@@ -847,6 +847,30 @@ html:has(.reply-dock) {
   color: #57606a;
 }
 
+.commons-search {
+  margin: 12px 0;
+  white-space: normal;
+}
+
+.commons-search h2 {
+  margin: 0 0 8px;
+  font-size: 1.1rem;
+}
+
+.commons-result {
+  margin: 12px 0;
+}
+
+.commons-result h3 {
+  margin: 8px 0;
+  font-size: 1rem;
+}
+
+.commons-license {
+  margin: 4px 0;
+  color: #57606a;
+}
+
 .diagram-figure {
   margin: 12px 0;
   white-space: normal;
@@ -929,6 +953,11 @@ html:has(.reply-dock) {
 }
 
 .video-figure a {
+  color: #0969da;
+  text-decoration: underline;
+}
+
+.commons-search a {
   color: #0969da;
   text-decoration: underline;
 }

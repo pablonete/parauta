@@ -8,6 +8,8 @@ Parauta is a notebook for GitHub issues, made for phones and tablets. Each repos
 
 **Video:** with the topic `parauta-plugin-video`, a line holding only an `https` link to a direct media file (`.mp4`, `.webm`, …) plays inline, and **Comment at current time** starts your reply with the position, such as `0:05 this photo should last longer`. Drawing or adding a numbered comment pauses the video and keeps the frame you marked, and the attached image shows that frame even if you play or scrub afterwards; marking a different frame asks before discarding the earlier marks. The frame is included when the video host allows it via CORS; otherwise the player appears black, and the reply preview says so. Other links stay plain text.
 
+**Wikimedia Commons videos:** with the topic `parauta-plugin-commons`, add a line such as `commons: ocean rescue` to an issue body to search Commons for video clips and license metadata. Search terms are sent to Wikimedia Commons. Results use the same inline player and timestamped reply control as the video plugin.
+
 **Embedded app:** with the topic `parauta-plugin-app`, a line holding only an `https` link shows that app in a sandboxed frame (scripts and forms allowed, no access to Parauta), with **Comment on this app** and an open-in-new-tab link. Some sites refuse to be framed; use the new-tab link for those. Screenshots of the frame's content are not included in drawing exports.
 
 **Planned:** other ways to annotate the page image, such as highlights or shapes (drawing, text comments, numbered comments and pasted screenshots already work), more page plugins on the plugin system ([contract](docs/plugin-contract.md)), plus multi-user sign-in. Follow the open issues below for what is coming.
