@@ -41,25 +41,29 @@ The snapshot below is refreshed by an automated workflow, but it may be out of d
 
 ### Factory metrics
 
-- Median issue lead time (last 90 days): Not available.
-- Median CI duration (last 30 runs): Not available.
-- Failed deploy workflow runs (last 30 days): Not available.
+- Median issue lead time (last 90 days): 0.8 days.
+- Median CI duration (last 30 runs): 1m 47s.
+- Failed deploy workflow runs (last 30 days): 0.
 
 #### Unblocked Todo issues without recent updates
 
-- Not available until the automated refresh runs.
+- No unblocked Todo issues are waiting.
 
 #### Slowest recent CI runs
 
-- Not available until the automated refresh runs.
+- [d54223d](https://github.com/pablonete/parauta/actions/runs/53062772614) — 4m 58s
+- [63a39f5](https://github.com/pablonete/parauta/actions/runs/53067592979) — 2m 20s
+- [1a848fc](https://github.com/pablonete/parauta/actions/runs/53066613289) — 2m 19s
+- [1906bb9](https://github.com/pablonete/parauta/actions/runs/53060756705) — 2m 18s
+- [a4a6167](https://github.com/pablonete/parauta/actions/runs/53066584791) — 2m 12s
 
 ### Recently deployed
 
+- [9585d21](https://github.com/pablonete/parauta/commit/9585d21589e7f2366e9b83911f64ecbb3b89d850) — 2027-01-01
 - [d286765](https://github.com/pablonete/parauta/commit/d286765aba25f876ef67b08c4bb4d55bc367ec72) — 2027-01-01
 - [63a39f5](https://github.com/pablonete/parauta/commit/63a39f5ec4a8af61b24579f7f387d624e566c237) — 2027-01-01
 - [1a848fc](https://github.com/pablonete/parauta/commit/1a848fc04dacd890c03df6e395acdbae1ee859c9) — 2027-01-01
 - [a4a6167](https://github.com/pablonete/parauta/commit/a4a6167645f45178c2b7c19d597b0e060c1a7112) — 2027-01-01
-- [d54223d](https://github.com/pablonete/parauta/commit/d54223d0f91ae11d59ce6608e8926ba8fac9ccf2) — 2027-01-01
 <!-- factory-status:end -->
 
 The snapshot tracks the median time from issue opening to closure (excluding epics and not-planned issues), the median duration of recent successful main-branch CI runs (ignoring README snapshot commits, so merging the bot PR does not change the metrics), failed deploy workflow runs, and the unblocked Todo issues with the oldest last update. Days since last update is only a proxy for time waiting in Todo, because GitHub does not record when an issue moved to Todo. It opens an `agent-feedback` issue when an unblocked Todo issue has not been updated for at least 14 days or the median CI duration is at least 10 minutes across at least 10 runs, and does not reopen one that is open or was closed in the last 30 days. The deploy workflow continues to open an issue for a failed deployment health check.
