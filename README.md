@@ -39,6 +39,20 @@ The snapshot below is refreshed by an automated workflow, but it may be out of d
 - [#59 Summarize comments in the history panel](https://github.com/pablonete/parauta/issues/59) — Blocked
 - [#68 Sign in with the GitHub App](https://github.com/pablonete/parauta/issues/68) — Blocked
 
+### Factory metrics
+
+- Median issue lead time (last 90 days): Not available.
+- Median CI duration (last 30 runs): Not available.
+- Failed deploy workflow runs (last 30 days): Not available.
+
+#### Unblocked Todo issues without recent updates
+
+- Not available until the automated refresh runs.
+
+#### Slowest recent CI runs
+
+- Not available until the automated refresh runs.
+
 ### Recently deployed
 
 - [d286765](https://github.com/pablonete/parauta/commit/d286765aba25f876ef67b08c4bb4d55bc367ec72) — 2027-01-01
@@ -47,6 +61,8 @@ The snapshot below is refreshed by an automated workflow, but it may be out of d
 - [a4a6167](https://github.com/pablonete/parauta/commit/a4a6167645f45178c2b7c19d597b0e060c1a7112) — 2027-01-01
 - [d54223d](https://github.com/pablonete/parauta/commit/d54223d0f91ae11d59ce6608e8926ba8fac9ccf2) — 2027-01-01
 <!-- factory-status:end -->
+
+The snapshot tracks the median time from issue opening to closure (excluding epics and not-planned issues), the median duration of recent successful main-branch CI runs (ignoring README snapshot commits, so merging the bot PR does not change the metrics), failed deploy workflow runs, and the unblocked Todo issues with the oldest last update. Days since last update is only a proxy for time waiting in Todo, because GitHub does not record when an issue moved to Todo. It opens an `agent-feedback` issue when an unblocked Todo issue has not been updated for at least 14 days or the median CI duration is at least 10 minutes across at least 10 runs, and does not reopen one that is open or was closed in the last 30 days. The deploy workflow continues to open an issue for a failed deployment health check.
 
 ## How the project is built
 

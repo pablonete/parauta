@@ -13,7 +13,7 @@ on:
 permissions:
   contents: write
   deployments: read
-  issues: read
+  issues: write
   pull-requests: write
   checks: read
   actions: write
@@ -34,7 +34,14 @@ jobs:
         with:
           script: |
             const fs = require("node:fs");
-            const { renderFactoryStatus, replaceFactoryStatus } = await import(`${process.env.GITHUB_WORKSPACE}/.github/scripts/factory-status.js`);
+            const {
+              findFactoryBottlenecks,
+              median,
+              planFactoryFeedback,
+              renderFactoryStatus,
+              selectCiRuns,
+              replaceFactoryStatus
+            } = await import(`${process.env.GITHUB_WORKSPACE}/.github/scripts/factory-status.js`);
             const { owner, repo } = context.repo;
             const repositoryUrl = `https://github.com/${owner}/${repo}`;
 
@@ -56,6 +63,7 @@ jobs:
                       nodes {
                         number
                         title
+                        updatedAt
                         status { name }
                         assignees(first: 20) { nodes { login } }
                         subIssuesSummary { total }
@@ -105,9 +113,129 @@ jobs:
                 status: hasOpenBlockers(issue) ? "Blocked" : "Awaiting owner"
               }));
 
+            const now = Date.now();
+            const waitingTodoIssues = tasks
+              .filter(
+                (issue) =>
+                  issue.status?.name === "Todo" &&
+                  issue.assignees.nodes.length === 0 &&
+                  !hasOpenBlockers(issue) &&
+                  !issue.closedByPullRequestsReferences.nodes.some((pr) => pr.state === "OPEN")
+              )
+              .map((issue) => ({
+                number: issue.number,
+                title: issue.title,
+                daysSinceUpdate: Math.floor((now - Date.parse(issue.updatedAt)) / 86_400_000)
+              }))
+              .sort((left, right) => right.daysSinceUpdate - left.daysSinceUpdate);
+            const oldestTodo = waitingTodoIssues[0];
+
+            const leadTimeCutoff = now - 90 * 86_400_000;
+            const leadTimes = [];
+            let closedAfter;
+            do {
+              const data = await graphql(
+                `query($owner: String!, $repo: String!, $after: String) {
+                  repository(owner: $owner, name: $repo) {
+                    issues(first: 100, states: CLOSED, orderBy: { field: UPDATED_AT, direction: DESC }, after: $after) {
+                      nodes { createdAt closedAt stateReason subIssuesSummary { total } }
+                      pageInfo { endCursor hasNextPage }
+                    }
+                  }
+                }`,
+                { owner, repo, after: closedAfter }
+              );
+              const connection = data.repository.issues;
+              for (const issue of connection.nodes) {
+                const createdAt = Date.parse(issue.createdAt);
+                const closedAt = Date.parse(issue.closedAt);
+                if (
+                  closedAt >= leadTimeCutoff &&
+                  closedAt >= createdAt &&
+                  issue.stateReason !== "NOT_PLANNED" &&
+                  issue.subIssuesSummary.total === 0
+                ) {
+                  leadTimes.push((closedAt - createdAt) / 86_400_000);
+                }
+              }
+              closedAfter = connection.pageInfo.endCursor;
+              if (
+                !connection.pageInfo.hasNextPage ||
+                connection.nodes.every((issue) => Date.parse(issue.closedAt) < leadTimeCutoff)
+              ) {
+                break;
+              }
+            } while (closedAfter);
+
+            const medianLeadTimeDays = median(leadTimes);
+
+            const { data: ciWorkflowRuns } = await github.rest.actions.listWorkflowRuns({
+              owner,
+              repo,
+              workflow_id: "ci.yml",
+              branch: "main",
+              event: "push",
+              per_page: 100
+            });
+            const completedCiRuns = selectCiRuns(ciWorkflowRuns.workflow_runs);
+            const medianCiDurationSeconds = median(completedCiRuns.map((run) => run.durationSeconds));
+            const slowestCiRuns = [...completedCiRuns]
+              .sort((left, right) => right.durationSeconds - left.durationSeconds)
+              .slice(0, 5);
+
+            const { data: deployWorkflowRuns } = await github.rest.actions.listWorkflowRuns({
+              owner,
+              repo,
+              workflow_id: "deploy.yml",
+              branch: "main",
+              per_page: 100
+            });
+            const failedDeployRuns = deployWorkflowRuns.workflow_runs.filter(
+              (run) =>
+                run.conclusion === "failure" &&
+                run.updated_at &&
+                Date.parse(run.updated_at) >= now - 30 * 86_400_000
+            );
+
+            const bottlenecks = findFactoryBottlenecks({
+              oldestTodo,
+              medianCiDurationSeconds,
+              ciRunCount: completedCiRuns.length
+            });
+            const existingFeedback = await github.paginate(github.rest.issues.listForRepo, {
+              owner,
+              repo,
+              state: "all",
+              labels: "agent-feedback",
+              per_page: 100
+            });
+            const feedback = planFactoryFeedback({
+              bottlenecks,
+              existingIssues: existingFeedback.filter((issue) => !issue.pull_request),
+              ciRunCount: completedCiRuns.length,
+              medianCiDurationSeconds,
+              repositoryUrl,
+              now
+            });
+            for (const item of feedback) {
+              try {
+                await github.rest.issues.create({
+                  owner,
+                  repo,
+                  title: item.title,
+                  body: item.body,
+                  labels: ["agent-feedback"]
+                });
+                core.info(`Opened factory metrics feedback: ${item.title}`);
+              } catch (error) {
+                core.warning(`Could not open factory metrics feedback "${item.title}": ${error.message}`);
+              }
+            }
+
             const { data: deployments } = await github.rest.repos.listDeployments({
               owner,
               repo,
+              environment: "sample",
               per_page: 20
             });
             const successfulDeployments = [];
@@ -134,7 +262,16 @@ jobs:
               repositoryUrl,
               inProgress,
               blocked,
-              deployments: successfulDeployments
+              deployments: successfulDeployments,
+              metrics: {
+                medianLeadTimeDays:
+                  medianLeadTimeDays === undefined ? undefined : Math.round(medianLeadTimeDays * 10) / 10,
+                medianCiDurationSeconds:
+                  medianCiDurationSeconds === undefined ? undefined : Math.round(medianCiDurationSeconds),
+                failedDeployRuns: failedDeployRuns.length,
+                oldestTodoIssues: waitingTodoIssues.slice(0, 5),
+                slowestCiRuns
+              }
             });
             const updated = replaceFactoryStatus(readme, status);
             if (updated === readme) {
