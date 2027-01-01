@@ -195,6 +195,7 @@ it('pastes an image as the drawing background and offers it for reply export', a
     [],
     [],
     { width: expect.any(Number), height: expect.any(Number) },
+    [],
   ])
 })
 

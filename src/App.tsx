@@ -648,6 +648,7 @@ function ReplyInput({
                     ? 'The pasted screenshot is attached with your drawing and comments.'
                     : 'The drawing is attached as an image over the page text.'}
                 </p>
+                {drawing.blackFrames && <p>The video host does not allow reading frames, so the video appears black in the image.</p>}
                 {drawing.pins.length > 0 && <pre className="reply-preview-text">{pinListing(drawing.pins, drawing.imageCount)}</pre>}
               </section>
             )}

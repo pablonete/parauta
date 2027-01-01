@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { Button } from '@primer/react'
-import { decodePastedImage, exportDrawingPng, imageIndexes, type Pin, type Stroke } from './drawing-export'
+import { captureVideoFrames, decodePastedImage, exportDrawingPng, imageIndexes, type Pin, type Stroke, type VideoFrame } from './drawing-export'
 
 type Point = Stroke['points'][number]
 
@@ -12,6 +12,8 @@ export type DrawingExport = {
   imageCount: number
   hasStrokes: boolean
   hasImage: boolean
+  // A video in the image shows black, because its host does not allow reading frames.
+  blackFrames: boolean
 }
 
 function readPastedImage(file: File): Promise<string> {
@@ -74,8 +76,9 @@ export default function PageDrawing({
   useEffect(() => {
     pinsRef.current = allPins
   })
+  const framesRef = useRef<VideoFrame[]>([])
   const exportPng = useCallback(
-    () => exportDrawingPng(pageRef.current!, strokesRef.current, pinsRef.current, imageSizeRef.current),
+    () => exportDrawingPng(pageRef.current!, strokesRef.current, pinsRef.current, imageSizeRef.current, framesRef.current),
     [],
   )
   const hasContent = strokes.length > 0 || allPins.length > 0 || pastedImage !== null
@@ -96,6 +99,7 @@ export default function PageDrawing({
       imageCount: Math.max(imageCount, pastedImage ? 1 : 0),
       hasStrokes,
       hasImage: pastedImage !== null,
+      blackFrames: pastedImage === null && framesRef.current.some((frame) => !frame.canvas),
     })
   }, [hasContent, hasStrokes, pinsKey, pinImagesKey, imageCount, pastedImage, exportPng, onExportChange])
   useEffect(() => () => onExportChange?.(null), [onExportChange])
@@ -128,7 +132,7 @@ export default function PageDrawing({
   const place = (event: MouseEvent<SVGSVGElement>) => {
     if (mode !== 'comment') return
     const rect = event.currentTarget.getBoundingClientRect()
-    if (rect.width <= 0 || rect.height <= 0) return
+    if (rect.width <= 0 || rect.height <= 0 || !ensureFrame()) return
     setPending({
       x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
       y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)),
@@ -148,6 +152,7 @@ export default function PageDrawing({
       if (activeStroke.current !== null) return
       scrollTouches.current.set(event.pointerId, event.clientY)
     } else if (activeStroke.current === null && (event.pointerType !== 'touch' || mode === 'finger')) {
+      if (!ensureFrame()) return
       activeStroke.current = event.pointerId
       scrollTouches.current.clear()
       const firstPoint = point(event)
@@ -185,6 +190,19 @@ export default function PageDrawing({
     setPins([])
     setPending(null)
     setPendingText('')
+  }
+  // The marks belong to the video frame showing when the first one is placed. Marking
+  // another frame starts over, so the image, its marks and the time in the reply agree.
+  const ensureFrame = (): boolean => {
+    const videos = Array.from(pageRef.current?.querySelectorAll('video') ?? [])
+    const marked = strokesRef.current.length > 0 || pinsRef.current.length > 0
+    const moved = videos.some((video, index) => framesRef.current[index]?.time !== video.currentTime)
+    if (marked && moved) {
+      if (!window.confirm('Marking a different video frame discards your current drawing and numbered comments. Continue?')) return false
+      clearMarks()
+    }
+    if (!marked || moved) framesRef.current = captureVideoFrames(pageRef.current!)
+    return true
   }
   const removeImage = () => {
     if (hasMarks && !window.confirm('Removing the image discards your current drawing and numbered comments. Continue?')) return

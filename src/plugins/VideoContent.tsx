@@ -12,7 +12,8 @@ function VideoBlock({ url, onComment }: { url: string; onComment?: (text: string
         // Lets the drawing export read the frame; hosts without CORS are retried without it.
         crossOrigin="anonymous"
         onError={(event) => {
-          if (event.currentTarget.crossOrigin) {
+          // Only a failed first load is retried; a later error is not a CORS problem.
+          if (event.currentTarget.crossOrigin && event.currentTarget.readyState === 0) {
             event.currentTarget.removeAttribute('crossorigin')
             event.currentTarget.load()
           }

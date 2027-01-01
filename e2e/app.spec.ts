@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 
 // Selects like a user: a real mouse drag ending below the text on desktop-style
@@ -1082,17 +1083,9 @@ test('the app frame height does not depend on the viewport height', async ({ pag
   expect((await frame.boundingBox())!.height).toBe(before)
   await page.setViewportSize({ width, height: Math.round(height * 1.4) })
   expect((await frame.boundingBox())!.height).toBe(before)
+})
 
-test('exports the paused video frame with the marks drawn on it', async ({ page }) => {
-  await page.addInitScript(() => {
-    const frames: number[] = []
-    ;(window as unknown as { frames: number[] }).frames = frames
-    const original = CanvasRenderingContext2D.prototype.drawImage
-    CanvasRenderingContext2D.prototype.drawImage = function (this: CanvasRenderingContext2D, image: CanvasImageSource, ...rest: number[]) {
-      if (image instanceof HTMLVideoElement && rest.length === 4) frames.push(rest[2])
-      return (original as (...args: unknown[]) => void).call(this, image, ...rest)
-    } as typeof original
-  })
+test('exports the video frame that was marked, not the one showing when the reply is posted', async ({ page }) => {
   await page.route('**/api/notebooks', (route) =>
     route.fulfill({ json: [{ id: 'demo/clips', name: 'Clips', description: 'Video notes.', topics: ['parauta-plugin-video'], issueCount: 1 }] }),
   )
@@ -1103,28 +1096,78 @@ test('exports the paused video frame with the marks drawn on it', async ({ page 
     }),
   )
   await page.route('**/api/notebooks/demo/clips/issues/1/comments', (route) => route.fulfill({ json: [] }))
-  const uploads: string[] = []
+  const uploads: { body: string; attachments: { data: string }[] }[] = []
   await page.route('**/api/repos/demo/clips/issues/*/comments/images', (route) => {
-    uploads.push(route.request().postData() ?? '')
+    uploads.push(route.request().postDataJSON())
     return route.fulfill({ status: 201, json: { id: 8 } })
   })
-  await page.route('https://example.com/clip.webm', (route) =>
-    route.fulfill({ path: 'e2e/fixtures/clip.webm', contentType: 'video/webm', headers: { 'access-control-allow-origin': '*' } }),
-  )
+  // Red for the first two seconds, then blue
+  // Seeking needs byte ranges
+  const clip = readFileSync('e2e/fixtures/two-color.webm')
+  await page.route('https://example.com/clip.webm', (route) => {
+    const range = /bytes=(\d+)-(\d*)/.exec(route.request().headers().range ?? '')
+    const start = range ? Number(range[1]) : 0
+    const end = range && range[2] ? Number(range[2]) : clip.length - 1
+    return route.fulfill({
+      status: range ? 206 : 200,
+      body: clip.subarray(start, end + 1),
+      headers: {
+        'content-type': 'video/webm',
+        'access-control-allow-origin': '*',
+        'accept-ranges': 'bytes',
+        'content-range': `bytes ${start}-${end}/${clip.length}`,
+      },
+    })
+  })
   await page.goto('/')
   await page.getByRole('button', { name: 'Clips', exact: true }).click()
   await page.getByRole('button', { name: 'Review the cut' }).click()
   const video = page.locator('video')
+  const seek = (seconds: number) =>
+    video.evaluate(
+      (element: HTMLVideoElement, time) =>
+        new Promise<void>((resolve) => {
+          element.addEventListener('seeked', () => requestAnimationFrame(() => resolve()), { once: true })
+          element.currentTime = time
+        }),
+      seconds,
+    )
   await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.readyState)).toBeGreaterThanOrEqual(2)
+  await seek(1)
   await page.getByRole('button', { name: 'Comment at current time' }).click()
+  await expect(page.getByRole('textbox', { name: 'Reply' })).toHaveValue('0:01 ')
   await page.getByRole('button', { name: 'Draw with finger' }).click()
   expect(await video.evaluate((element: HTMLVideoElement) => element.paused)).toBe(true)
   const layer = page.getByLabel('Drawing layer')
   await layer.dragTo(layer, { sourcePosition: { x: 20, y: 20 }, targetPosition: { x: 60, y: 40 } })
+  await page.getByRole('button', { name: 'Read' }).click()
+  await seek(3)
+  // Marking a different frame asks first; declining keeps the marked one
+  page.once('dialog', (dialog) => dialog.dismiss())
+  await page.getByRole('button', { name: 'Draw with finger' }).click()
+  await layer.dragTo(layer, { sourcePosition: { x: 30, y: 30 }, targetPosition: { x: 70, y: 50 } })
+  await expect(layer.locator('polyline')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Read' }).click()
+  const spot = await page.evaluate(() => {
+    const area = document.querySelector('.drawing-page')!.getBoundingClientRect()
+    const rect = document.querySelector('video')!.getBoundingClientRect()
+    return { width: area.width, x: rect.left - area.left + rect.width / 2, y: rect.top - area.top + rect.height / 2 }
+  })
   await page.getByRole('button', { name: 'Preview reply' }).click()
   await page.getByRole('dialog', { name: 'Preview reply' }).getByRole('button', { name: 'Post reply' }).click()
   await expect.poll(() => uploads.length).toBe(1)
-  const frames = await page.evaluate(() => (window as unknown as { frames: number[] }).frames)
-  expect(frames.length).toBeGreaterThan(0)
-  expect(frames[0]).toBeGreaterThan(0)
+  const pixel = await page.evaluate(async ({ data, spot }) => {
+    const image = new Image()
+    image.src = `data:image/png;base64,${data}`
+    await image.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = image.width
+    canvas.height = image.height
+    const context = canvas.getContext('2d')!
+    context.drawImage(image, 0, 0)
+    const scale = image.width / spot.width
+    return Array.from(context.getImageData(Math.round(spot.x * scale), Math.round(spot.y * scale), 1, 1).data)
+  }, { data: uploads[0].attachments[0].data, spot })
+  expect(pixel[0]).toBeGreaterThan(180)
+  expect(pixel[2]).toBeLessThan(90)
 })
