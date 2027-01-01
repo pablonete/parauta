@@ -43,6 +43,8 @@ export default function PageDrawing({
 }) {
   const [mode, setModeState] = useState<Mode>('read')
   const setMode = (next: Mode) => {
+    // A paused video keeps the frame that is exported with the marks.
+    if (next !== 'read') pageRef.current?.querySelectorAll('video').forEach((video) => video.pause())
     setModeState(next)
     onModeChange?.(next)
   }

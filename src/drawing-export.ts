@@ -103,6 +103,41 @@ function paintText(context: CanvasRenderingContext2D, page: HTMLElement, origin:
   }
 }
 
+// A frame from a video the browser refuses to expose (no CORS) would taint the canvas and
+// break the export, so such a frame is left out and the player stays black.
+function readableFrame(video: HTMLVideoElement): boolean {
+  try {
+    const probe = document.createElement('canvas')
+    probe.width = probe.height = 1
+    const probeContext = probe.getContext('2d')!
+    probeContext.drawImage(video, 0, 0, 1, 1)
+    probeContext.getImageData(0, 0, 1, 1)
+    return true
+  } catch {
+    return false
+  }
+}
+
+// Paints each player's box and its current frame, fitted like the video element does.
+function paintVideos(context: CanvasRenderingContext2D, page: HTMLElement, copy: HTMLElement) {
+  const originals = Array.from(page.querySelectorAll('video'))
+  const origin = copy.getBoundingClientRect()
+  copy.querySelectorAll('video').forEach((shell, index) => {
+    const rect = shell.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return
+    const left = rect.left - origin.left
+    const top = rect.top - origin.top
+    context.fillStyle = '#000000'
+    context.fillRect(left, top, rect.width, rect.height)
+    const video = originals[index]
+    if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight || !readableFrame(video)) return
+    const fit = Math.min(rect.width / video.videoWidth, rect.height / video.videoHeight)
+    const width = video.videoWidth * fit
+    const height = video.videoHeight * fit
+    context.drawImage(video, left + (rect.width - width) / 2, top + (rect.height - height) / 2, width, height)
+  })
+}
+
 // Lays the page out at `width` in an off-screen copy, so text is where it was
 // when the strokes were drawn even if the screen was rotated or resized since.
 async function renderLayout(
@@ -158,6 +193,7 @@ async function renderLayout(
         context.drawImage(image, rect.left - origin.left, rect.top - origin.top, rect.width, rect.height)
       }
     } else {
+      paintVideos(context, page, copy)
       paintText(
         context,
         copy,

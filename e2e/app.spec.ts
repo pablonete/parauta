@@ -1082,4 +1082,49 @@ test('the app frame height does not depend on the viewport height', async ({ pag
   expect((await frame.boundingBox())!.height).toBe(before)
   await page.setViewportSize({ width, height: Math.round(height * 1.4) })
   expect((await frame.boundingBox())!.height).toBe(before)
+
+test('exports the paused video frame with the marks drawn on it', async ({ page }) => {
+  await page.addInitScript(() => {
+    const frames: number[] = []
+    ;(window as unknown as { frames: number[] }).frames = frames
+    const original = CanvasRenderingContext2D.prototype.drawImage
+    CanvasRenderingContext2D.prototype.drawImage = function (this: CanvasRenderingContext2D, image: CanvasImageSource, ...rest: number[]) {
+      if (image instanceof HTMLVideoElement && rest.length === 4) frames.push(rest[2])
+      return (original as (...args: unknown[]) => void).call(this, image, ...rest)
+    } as typeof original
+  })
+  await page.route('**/api/notebooks', (route) =>
+    route.fulfill({ json: [{ id: 'demo/clips', name: 'Clips', description: 'Video notes.', topics: ['parauta-plugin-video'], issueCount: 1 }] }),
+  )
+  await page.route('**/api/recent-issues', (route) => route.fulfill({ json: [] }))
+  await page.route('**/api/notebooks/demo/clips/issues', (route) =>
+    route.fulfill({
+      json: [{ number: 1, title: 'Review the cut', state: 'open', labels: [], assignee: null, updatedAt: '2026-05-01T09:00:00Z', body: 'Please review.\n\nhttps://example.com/clip.webm\n\nThanks.' }],
+    }),
+  )
+  await page.route('**/api/notebooks/demo/clips/issues/1/comments', (route) => route.fulfill({ json: [] }))
+  const uploads: string[] = []
+  await page.route('**/api/repos/demo/clips/issues/*/comments/images', (route) => {
+    uploads.push(route.request().postData() ?? '')
+    return route.fulfill({ status: 201, json: { id: 8 } })
+  })
+  await page.route('https://example.com/clip.webm', (route) =>
+    route.fulfill({ path: 'e2e/fixtures/clip.webm', contentType: 'video/webm', headers: { 'access-control-allow-origin': '*' } }),
+  )
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Clips', exact: true }).click()
+  await page.getByRole('button', { name: 'Review the cut' }).click()
+  const video = page.locator('video')
+  await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.readyState)).toBeGreaterThanOrEqual(2)
+  await page.getByRole('button', { name: 'Comment at current time' }).click()
+  await page.getByRole('button', { name: 'Draw with finger' }).click()
+  expect(await video.evaluate((element: HTMLVideoElement) => element.paused)).toBe(true)
+  const layer = page.getByLabel('Drawing layer')
+  await layer.dragTo(layer, { sourcePosition: { x: 20, y: 20 }, targetPosition: { x: 60, y: 40 } })
+  await page.getByRole('button', { name: 'Preview reply' }).click()
+  await page.getByRole('dialog', { name: 'Preview reply' }).getByRole('button', { name: 'Post reply' }).click()
+  await expect.poll(() => uploads.length).toBe(1)
+  const frames = await page.evaluate(() => (window as unknown as { frames: number[] }).frames)
+  expect(frames.length).toBeGreaterThan(0)
+  expect(frames[0]).toBeGreaterThan(0)
 })
