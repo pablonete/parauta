@@ -329,6 +329,7 @@ function ReplyInput({
   onPosted,
   onClearTextComments,
   onRemoveTextComment,
+  insertRef,
 }: {
   notebookId: string
   pageNumber: number
@@ -337,6 +338,7 @@ function ReplyInput({
   onPosted: () => void
   onClearTextComments: () => void
   onRemoveTextComment: (index: number) => void
+  insertRef: { current: ((text: string) => void) | null }
 }) {
   const [requestedHeight, setRequestedHeight] = useState(REPLY_DEFAULT_HEIGHT)
   const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight)
@@ -355,6 +357,16 @@ function ReplyInput({
     menuOpenRef.current = menuOpen
   }, [menuOpen])
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    const ref = insertRef
+    ref.current = (value) => {
+      setText((current) => (current && !current.endsWith('\n') ? `${current}\n` : current) + value)
+      inputRef.current?.focus()
+    }
+    return () => {
+      ref.current = null
+    }
+  }, [insertRef])
   const cancelPreviewRef = useRef<HTMLButtonElement>(null)
   const previewDialogRef = useRef<HTMLElement>(null)
   const height = clampReplyHeight(requestedHeight, viewportHeight)
@@ -742,8 +754,10 @@ function PageView({
   const commentsPanelRef = useRef<HTMLElement>(null)
   const selectedComment = comments.find((comment) => comment.id === selectedCommentId)
   const pluginSelection = selectPlugin(notebook.topics)
+  const insertRef = useRef<((text: string) => void) | null>(null)
+  const insertReplyText = (value: string) => insertRef.current?.(value)
   const renderBody = (text: string) =>
-    pluginSelection.kind === 'plugin' ? <pluginSelection.plugin.Content text={text} /> : text
+    pluginSelection.kind === 'plugin' ? <pluginSelection.plugin.Content text={text} onReplyText={insertReplyText} /> : text
   const selectHistoryEntry = (id: number | null) => {
     setSelectedCommentId(id)
     setDrawingPage(null)
@@ -1118,6 +1132,7 @@ function PageView({
           setDrawingPage(null)
           setDrawingVersion((value) => value + 1)
         }}
+        insertRef={insertRef}
         onClearTextComments={() => setTextComments([])}
         onRemoveTextComment={(index) => setTextComments((current) => current.filter((_, position) => position !== index))}
       />
