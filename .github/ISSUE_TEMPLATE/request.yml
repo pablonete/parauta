@@ -1,0 +1,45 @@
+name: Request
+description: Suggest an idea, feature request, or process change
+title: "[Request]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        New requests start in Backlog and require owner approval before implementation.
+        Keep reports free of private or sensitive information.
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What outcome do you want?
+    validations:
+      required: true
+  - type: textarea
+    id: use-case
+    attributes:
+      label: Use case or scenario
+      description: Describe where and how this request would be used.
+    validations:
+      required: true
+  - type: textarea
+    id: proposed-result
+    attributes:
+      label: Proposed result
+      description: What should change when the request is complete?
+    validations:
+      required: true
+  - type: dropdown
+    id: device
+    attributes:
+      label: Device experience
+      options:
+        - Phone
+        - Tablet
+        - Both phone and tablet
+        - Not applicable
+        - Unknown
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Add examples or references without publishing private information.
