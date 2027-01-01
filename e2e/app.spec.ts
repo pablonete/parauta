@@ -958,22 +958,36 @@ test('does not paint the collapsed diagram source into the exported page text', 
   expect(painted).not.toContain('Cliff')
 })
 
-test('comments at a time position of a linked video', async ({ page }) => {
+test('comments at a time position of a linked video and exports text where it is shown', async ({ page }) => {
+  await page.addInitScript(() => {
+    const painted: { text: string; y: number }[] = []
+    ;(window as unknown as { painted: typeof painted }).painted = painted
+    const original = CanvasRenderingContext2D.prototype.fillText
+    CanvasRenderingContext2D.prototype.fillText = function (text: string, x: number, y: number) {
+      painted.push({ text, y })
+      return original.call(this, text, x, y)
+    }
+  })
   await page.route('**/api/notebooks', (route) =>
     route.fulfill({ json: [{ id: 'demo/clips', name: 'Clips', description: 'Video notes.', topics: ['parauta-plugin-video'], issueCount: 1 }] }),
   )
   await page.route('**/api/recent-issues', (route) => route.fulfill({ json: [] }))
   await page.route('**/api/notebooks/demo/clips/issues', (route) =>
     route.fulfill({
-      json: [{ number: 1, title: 'Review the cut', state: 'open', labels: [], assignee: null, updatedAt: '2026-05-01T09:00:00Z', body: 'Please review.\n\nhttps://example.com/clip.mp4\n\nThanks.' }],
+      json: [{ number: 1, title: 'Review the cut', state: 'open', labels: [], assignee: null, updatedAt: '2026-05-01T09:00:00Z', body: 'Please review.\n\nhttps://example.com/clip.webm\n\nThanks.' }],
     }),
   )
   await page.route('**/api/notebooks/demo/clips/issues/1/comments', (route) => route.fulfill({ json: [] }))
-  await page.route('https://example.com/**', (route) => route.abort())
+  await page.route('**/api/repos/demo/clips/issues/*/comments/images', (route) => route.fulfill({ status: 201, json: { id: 8 } }))
+  await page.route('https://example.com/clip.webm', (route) =>
+    route.fulfill({ path: 'e2e/fixtures/clip.webm', contentType: 'video/webm' }),
+  )
   await page.goto('/')
   await page.getByRole('button', { name: 'Clips', exact: true }).click()
   await page.getByRole('button', { name: 'Review the cut' }).click()
-  await expect(page.locator('video')).toHaveAttribute('src', 'https://example.com/clip.mp4')
+  const video = page.locator('video')
+  await expect(video).toHaveAttribute('src', 'https://example.com/clip.webm')
+  await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.readyState)).toBeGreaterThanOrEqual(1)
   await expect(page.locator('.page-body')).toContainText('Please review.')
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
   expect(overflow).toBe(false)
@@ -981,4 +995,35 @@ test('comments at a time position of a linked video', async ({ page }) => {
   expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44)
   await button.click()
   await expect(page.getByRole('textbox', { name: 'Reply' })).toHaveValue('0:00 ')
+
+  await page.getByRole('button', { name: 'Add numbered comment' }).click()
+  await page.getByLabel('Drawing layer').click({ position: { x: 20, y: 20 } })
+  await page.getByLabel('Comment 1').fill('Check the cut')
+  await page.getByRole('button', { name: 'Add comment' }).click()
+  const offset = await page.evaluate(() => {
+    const top = (text: string) => {
+      const walker = document.createTreeWalker(document.querySelector('.page-body')!, NodeFilter.SHOW_TEXT)
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const index = node.textContent!.indexOf(text)
+        if (index < 0) continue
+        const range = document.createRange()
+        range.setStart(node, index)
+        range.setEnd(node, index + text.length)
+        return range.getBoundingClientRect().top
+      }
+      throw new Error(`No text ${text}`)
+    }
+    return top('Thanks.') - top('Please review.')
+  })
+  await page.getByRole('button', { name: 'Preview reply' }).click()
+  await page.getByRole('dialog', { name: 'Preview reply' }).getByRole('button', { name: 'Post reply' }).click()
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { painted: { text: string }[] }).painted.some((run) => run.text.includes('Thanks.'))))
+    .toBe(true)
+  const exported = await page.evaluate(() => {
+    const painted = (window as unknown as { painted: { text: string; y: number }[] }).painted
+    const y = (text: string) => painted.find((run) => run.text.includes(text))!.y
+    return y('Thanks.') - y('Please review.')
+  })
+  expect(Math.abs(exported - offset)).toBeLessThan(2)
 })

@@ -1,5 +1,17 @@
 const MAX_VIDEOS = 10
-const MEDIA_URL = /^https:\/\/[^\s<>"'`]+\.(?:mp4|webm|ogv|m4v|mov)(?:[?#][^\s<>"'`]*)?$/i
+const MAX_URL_LENGTH = 2048
+const MEDIA_PATH = /\.(?:mp4|webm|ogv|m4v|mov)$/i
+const UNSAFE = /[\s<>"'`]/
+
+function isMediaUrl(candidate: string): boolean {
+  if (candidate.length > MAX_URL_LENGTH || UNSAFE.test(candidate)) return false
+  try {
+    const url = new URL(candidate)
+    return url.protocol === 'https:' && MEDIA_PATH.test(url.pathname)
+  } catch {
+    return false
+  }
+}
 
 export type VideoSegment = { kind: 'text'; text: string } | { kind: 'video'; url: string }
 
@@ -15,7 +27,7 @@ export function parseVideoBody(text: string): VideoSegment[] {
   }
   for (const line of text.split('\n')) {
     const candidate = line.trim()
-    if (videos < MAX_VIDEOS && MEDIA_URL.test(candidate)) {
+    if (videos < MAX_VIDEOS && isMediaUrl(candidate)) {
       flush()
       segments.push({ kind: 'video', url: candidate })
       videos++

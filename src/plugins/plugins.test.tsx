@@ -92,6 +92,13 @@ describe('parseVideoBody', () => {
     }
   })
 
+  it('rejects oversized lines quickly', () => {
+    const line = `https://example.com/${'a.'.repeat(33_000)}x`
+    const started = performance.now()
+    expect(parseVideoBody(line)).toEqual([{ kind: 'text', text: line }])
+    expect(performance.now() - started).toBeLessThan(200)
+  })
+
   it('formats timestamps', () => {
     expect(formatTimestamp(0)).toBe('0:00')
     expect(formatTimestamp(5.9)).toBe('0:05')
