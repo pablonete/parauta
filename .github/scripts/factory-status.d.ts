@@ -47,3 +47,21 @@ export function renderFactoryStatus(input: {
 }): string;
 
 export function replaceFactoryStatus(readme: string, status: string): string;
+
+export const FEEDBACK_COOLDOWN_DAYS: number;
+
+export function selectCiRuns(runs: unknown[], limit?: number): FactoryCiRun[];
+
+export function todoWaitingSince(input: {
+  statusEvents?: { status?: string; createdAt?: string }[];
+  updatedAt: string;
+}): number;
+
+export function planFactoryFeedback(input: {
+  bottlenecks: { oldestTodo?: FactoryMetricIssue; slowCi: boolean };
+  existingIssues: { title: string; state: string; closed_at?: string | null }[];
+  ciRunCount: number;
+  medianCiDurationSeconds?: number;
+  repositoryUrl: string;
+  now: number;
+}): { title: string; body: string }[];

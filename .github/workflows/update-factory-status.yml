@@ -37,7 +37,10 @@ jobs:
             const {
               findFactoryBottlenecks,
               median,
+              planFactoryFeedback,
               renderFactoryStatus,
+              selectCiRuns,
+              todoWaitingSince,
               replaceFactoryStatus
             } = await import(`${process.env.GITHUB_WORKSPACE}/.github/scripts/factory-status.js`);
             const { owner, repo } = context.repo;
@@ -61,8 +64,11 @@ jobs:
                       nodes {
                         number
                         title
-                        createdAt
+                        updatedAt
                         status { name }
+                        timelineItems(last: 20, itemTypes: [PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]) {
+                          nodes { ... on ProjectV2ItemStatusChangedEvent { createdAt status } }
+                        }
                         assignees(first: 20) { nodes { login } }
                         subIssuesSummary { total }
                         blockedBy(first: 50) { nodes { number state } }
@@ -123,7 +129,10 @@ jobs:
               .map((issue) => ({
                 number: issue.number,
                 title: issue.title,
-                daysWaiting: Math.floor((now - Date.parse(issue.createdAt)) / 86_400_000)
+                daysWaiting: Math.floor(
+                  (now - todoWaitingSince({ statusEvents: issue.timelineItems.nodes, updatedAt: issue.updatedAt })) /
+                    86_400_000
+                )
               }))
               .sort((left, right) => right.daysWaiting - left.daysWaiting);
             const oldestTodo = waitingTodoIssues[0];
@@ -136,7 +145,7 @@ jobs:
                 `query($owner: String!, $repo: String!, $after: String) {
                   repository(owner: $owner, name: $repo) {
                     issues(first: 100, states: CLOSED, orderBy: { field: UPDATED_AT, direction: DESC }, after: $after) {
-                      nodes { createdAt closedAt }
+                      nodes { createdAt closedAt stateReason subIssuesSummary { total } }
                       pageInfo { endCursor hasNextPage }
                     }
                   }
@@ -147,7 +156,12 @@ jobs:
               for (const issue of connection.nodes) {
                 const createdAt = Date.parse(issue.createdAt);
                 const closedAt = Date.parse(issue.closedAt);
-                if (closedAt >= leadTimeCutoff && closedAt >= createdAt) {
+                if (
+                  closedAt >= leadTimeCutoff &&
+                  closedAt >= createdAt &&
+                  issue.stateReason !== "NOT_PLANNED" &&
+                  issue.subIssuesSummary.total === 0
+                ) {
                   leadTimes.push((closedAt - createdAt) / 86_400_000);
                 }
               }
@@ -170,17 +184,7 @@ jobs:
               event: "push",
               per_page: 100
             });
-            const completedCiRuns = ciWorkflowRuns.workflow_runs
-              .filter((run) => run.status === "completed" && run.run_started_at && run.updated_at)
-              .slice(0, 30)
-              .map((run) => ({
-                sha: run.head_sha,
-                url: run.html_url,
-                durationSeconds: Math.max(
-                  0,
-                  (Date.parse(run.updated_at) - Date.parse(run.run_started_at)) / 1000
-                )
-              }));
+            const completedCiRuns = selectCiRuns(ciWorkflowRuns.workflow_runs);
             const medianCiDurationSeconds = median(completedCiRuns.map((run) => run.durationSeconds));
             const slowestCiRuns = [...completedCiRuns]
               .sort((left, right) => right.durationSeconds - left.durationSeconds)
@@ -205,27 +209,21 @@ jobs:
               medianCiDurationSeconds,
               ciRunCount: completedCiRuns.length
             });
-            const openTitles = new Set(issues.map((issue) => issue.title));
-            const feedback = [];
-            if (bottlenecks.oldestTodo) {
-              const issue = bottlenecks.oldestTodo;
-              const title = `Factory lead-time bottleneck: #${issue.number}`;
-              if (!openTitles.has(title)) {
-                feedback.push({
-                  title,
-                  body: `Unblocked Todo issue [#${issue.number} ${escapeMarkdown(issue.title)}](${repositoryUrl}/issues/${issue.number}) has been waiting ${issue.daysWaiting} days. The factory review threshold is 14 days.\n\nInvestigate the blocker in delivery flow and propose an improvement.`
-                });
-              }
-            }
-            if (bottlenecks.slowCi) {
-              const title = "Factory CI bottleneck: median verification exceeds 10 minutes";
-              if (!openTitles.has(title)) {
-                feedback.push({
-                  title,
-                  body: `The median duration of the last ${completedCiRuns.length} completed CI runs on main is ${Math.round(medianCiDurationSeconds)} seconds, above the 10-minute factory review threshold.\n\nInvestigate the slowest recent runs and propose an improvement.`
-                });
-              }
-            }
+            const existingFeedback = await github.paginate(github.rest.issues.listForRepo, {
+              owner,
+              repo,
+              state: "all",
+              labels: "agent-feedback",
+              per_page: 100
+            });
+            const feedback = planFactoryFeedback({
+              bottlenecks,
+              existingIssues: existingFeedback.filter((issue) => !issue.pull_request),
+              ciRunCount: completedCiRuns.length,
+              medianCiDurationSeconds,
+              repositoryUrl,
+              now
+            });
             for (const item of feedback) {
               await github.rest.issues.create({
                 owner,

@@ -32,6 +32,64 @@ export function findFactoryBottlenecks({ oldestTodo, medianCiDurationSeconds, ci
   };
 }
 
+export const FEEDBACK_COOLDOWN_DAYS = 30;
+const BOT_COMMIT_PREFIX = "Update factory status in README";
+
+// CI runs that only refresh the README snapshot are excluded so merging the
+// bot PR does not change the metrics it just published.
+export function selectCiRuns(runs, limit = 30) {
+  return runs
+    .filter(
+      (run) =>
+        run.status === "completed" &&
+        run.conclusion === "success" &&
+        run.run_started_at &&
+        run.updated_at &&
+        !run.head_commit?.message?.startsWith(BOT_COMMIT_PREFIX)
+    )
+    .slice(0, limit)
+    .map((run) => ({
+      sha: run.head_sha,
+      url: run.html_url,
+      durationSeconds: Math.max(0, (Date.parse(run.updated_at) - Date.parse(run.run_started_at)) / 1000)
+    }));
+}
+
+// Latest move into Todo; falls back to the last update so newly approved old
+// issues do not trigger an immediate alert when no status event is available.
+export function todoWaitingSince({ statusEvents = [], updatedAt }) {
+  const moves = statusEvents
+    .filter((event) => event?.status === "Todo" && event.createdAt)
+    .map((event) => Date.parse(event.createdAt));
+  return moves.length > 0 ? Math.max(...moves) : Date.parse(updatedAt);
+}
+
+// Feedback is skipped while an issue with the same title is open or was closed
+// within the cooldown, so closing one while the condition persists never spams.
+export function planFactoryFeedback({ bottlenecks, existingIssues, ciRunCount, medianCiDurationSeconds, repositoryUrl, now }) {
+  const cutoff = now - FEEDBACK_COOLDOWN_DAYS * 86_400_000;
+  const blocked = new Set(
+    existingIssues
+      .filter((issue) => issue.state === "open" || Date.parse(issue.closed_at) >= cutoff)
+      .map((issue) => issue.title)
+  );
+  const feedback = [];
+  if (bottlenecks.oldestTodo) {
+    const issue = bottlenecks.oldestTodo;
+    feedback.push({
+      title: `Factory lead-time bottleneck: #${issue.number}`,
+      body: `Unblocked Todo issue [#${issue.number} ${escapeMarkdown(issue.title)}](${repositoryUrl}/issues/${issue.number}) has been waiting ${issue.daysWaiting} days. The factory review threshold is ${LONGEST_TODO_WAIT_DAYS} days.\n\nInvestigate the blocker in delivery flow and propose an improvement.`
+    });
+  }
+  if (bottlenecks.slowCi) {
+    feedback.push({
+      title: "Factory CI bottleneck: median verification is at least 10 minutes",
+      body: `The median duration of the last ${ciRunCount} successful CI runs on main is ${Math.round(medianCiDurationSeconds)} seconds, at or above the 10-minute factory review threshold.\n\nInvestigate the slowest recent runs and propose an improvement.`
+    });
+  }
+  return feedback.filter((item) => !blocked.has(item.title));
+}
+
 function formatDuration(seconds) {
   if (seconds === undefined) return "Not available";
   const totalSeconds = Math.round(seconds);
