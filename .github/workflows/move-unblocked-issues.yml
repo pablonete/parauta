@@ -1,82 +1,66 @@
-name: Move unblocked issues to Todo
+name: Ping owner for issue workflow updates
 
 on:
   issues:
-    types: [closed]
+    types: [assigned, closed]
   workflow_dispatch:
 
 permissions:
   issues: write
 
-concurrency:
-  group: move-unblocked-issues
-  cancel-in-progress: false
-
 jobs:
-  update-issue-status:
+  notify-owner:
     runs-on: ubuntu-latest
     steps:
-      - name: Move eligible issues to Todo
+      - name: Ping owner on assignment or unblocking
         uses: actions/github-script@v7
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
             const { owner, repo } = context.repo;
 
-            async function graphql(query, variables = {}) {
-              const response = await github.request("POST /graphql", { query, variables });
-              if (response.data.errors?.length) {
-                throw new Error(response.data.errors.map((error) => error.message).join("; "));
-              }
-              return response.data.data;
-            }
-
-            async function findTodoStatus() {
-              const query = `
-                query($owner: String!, $repo: String!, $after: String) {
-                  repository(owner: $owner, name: $repo) {
-                    issues(first: 100, states: OPEN, after: $after) {
-                      nodes {
-                        id
-                        status { id name }
-                      }
-                      pageInfo { endCursor hasNextPage }
-                    }
-                  }
-                }
-              `;
-              let after;
-              do {
-                const result = await graphql(query, { owner, repo, after });
-                const connection = result.repository.issues;
-                const todoIssue = connection.nodes.find((issue) => issue.status?.name === "Todo");
-                if (todoIssue) {
-                  return { issueId: todoIssue.id, statusId: todoIssue.status.id };
-                }
-                after = connection.pageInfo.endCursor;
-                if (!connection.pageInfo.hasNextPage) {
-                  break;
-                }
-              } while (after);
-              throw new Error("Could not find an open issue with the native Todo status.");
-            }
-
-            async function setIssueStatus(issueId, statusId) {
-              const result = await graphql(
-                `mutation($issueId: ID!, $statusId: ID!) {
-                  setIssueStatus(input: { issueId: $issueId, statusId: $statusId }) {
-                    issue { id number status { id name } }
-                  }
-                }`,
-                { issueId, statusId }
+            async function commentOnce(issueNumber, marker, body) {
+              const comments = await github.paginate(
+                "GET /repos/{owner}/{repo}/issues/{issue_number}/comments",
+                { owner, repo, issue_number: issueNumber, per_page: 100 }
               );
-              return result.setIssueStatus.issue;
+              const alreadyNotified = comments.some(
+                (comment) =>
+                  comment.user.login === "github-actions[bot]" && comment.body.includes(marker)
+              );
+              if (!alreadyNotified) {
+                await github.rest.issues.createComment({
+                  owner,
+                  repo,
+                  issue_number: issueNumber,
+                  body: `${body}\n\n${marker}`
+                });
+              }
             }
 
             if (context.eventName === "workflow_dispatch") {
-              const todoIssue = await findTodoStatus();
-              const issue = await setIssueStatus(todoIssue.issueId, todoIssue.statusId);
-              core.info(`Native issue status read/write verified with GITHUB_TOKEN on issue #${issue.number}.`);
+              core.info("Owner notification workflow dispatch completed without changing issue statuses.");
+              return;
+            }
+
+            if (context.payload.action === "assigned") {
+              const issue = context.payload.issue;
+              const assignee = context.payload.assignee;
+              if (
+                !issue.pull_request &&
+                assignee.login.toLowerCase() === owner.toLowerCase() &&
+                issue.assignees.some(
+                  (candidate) => candidate.login.toLowerCase() === owner.toLowerCase()
+                )
+              ) {
+                const marker = `<!-- owner-assigned-at: ${issue.updated_at} -->`;
+                await commentOnce(
+                  issue.number,
+                  marker,
+                  `@${owner}, this issue was assigned to you. Please review the request or proposal and take the next owner action.`
+                );
+                core.info(`Notified @${owner} about assignment to issue #${issue.number}.`);
+              }
               return;
             }
 
@@ -85,7 +69,6 @@ jobs:
               "GET /repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocking",
               { owner, repo, issue_number: closedIssueNumber, per_page: 100 }
             );
-            let todoStatusId;
 
             for (const candidate of blockingIssues) {
               if (candidate.pull_request || candidate.state !== "open") {
@@ -115,49 +98,13 @@ jobs:
                 continue;
               }
 
-              const statusResult = await graphql(
-                `query($owner: String!, $repo: String!, $number: Int!) {
-                  repository(owner: $owner, name: $repo) {
-                    issue(number: $number) {
-                      id
-                      number
-                      status { id name }
-                    }
-                  }
-                }`,
-                { owner, repo, number: candidate.number }
-              );
-              const issue = statusResult.repository.issue;
-              if (!issue.status) {
-                throw new Error(`Issue #${candidate.number} has no native status.`);
-              }
-
-              if (issue.status.name === "Backlog") {
-                if (!todoStatusId) {
-                  todoStatusId = (await findTodoStatus()).statusId;
-                }
-                await setIssueStatus(issue.id, todoStatusId);
-                core.info(`Moved issue #${candidate.number} from Backlog to Todo.`);
-              }
-
               if (ownerAssigned) {
                 const marker = `<!-- unblocked-by: #${closedIssueNumber} -->`;
-                const comments = await github.paginate(
-                  "GET /repos/{owner}/{repo}/issues/{issue_number}/comments",
-                  { owner, repo, issue_number: candidate.number, per_page: 100 }
+                await commentOnce(
+                  candidate.number,
+                  marker,
+                  `All blocking issues are closed. @${owner}, please review this issue and confirm the next step.`
                 );
-                const alreadyNotified = comments.some(
-                  (comment) =>
-                    comment.user.login === "github-actions[bot]" && comment.body.includes(marker)
-                );
-                if (!alreadyNotified) {
-                  await github.rest.issues.createComment({
-                    owner,
-                    repo,
-                    issue_number: candidate.number,
-                    body: `All blocking issues are closed. @${owner}, please review this issue and confirm the next step.\n\n${marker}`
-                  });
-                  core.info(`Notified @${owner} that issue #${candidate.number} is unblocked.`);
-                }
+                core.info(`Notified @${owner} that issue #${candidate.number} is unblocked.`);
               }
             }

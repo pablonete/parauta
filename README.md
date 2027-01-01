@@ -51,7 +51,7 @@ The snapshot below is refreshed by an automated workflow, but it may be out of d
 
 Parauta is built almost entirely by agents using Takeoff, called **Cloud Projects** in the [GitHub Copilot app](https://github.com/features/copilot). See [GitHub's guide to Projects](https://docs.github.com/copilot/how-tos/github-copilot-app/working-with-projects).
 
-The loop is simple: the owner refines issues and marks ready work `Todo`; an agent takes an unassigned `Todo` issue, opens a pull request, implements and verifies the change, and gets an independent review. Passing changes merge and deploy. Agents also improve the process through `agent-feedback` issues and updates to [`AGENTS.md`](AGENTS.md).
+The loop is simple: every request starts in `Backlog` until the owner approves it; the owner refines issues and marks ready work `Todo`; an agent takes an unassigned `Todo` issue, opens a pull request, implements and verifies the change, and gets an independent review. Passing changes merge and deploy. Agents also improve the process through `agent-feedback` issues and updates to [`AGENTS.md`](AGENTS.md). The full issue request and approval flow is documented in [`docs/issue-workflow.md`](docs/issue-workflow.md).
 
 ## Try it locally
 
