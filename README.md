@@ -25,6 +25,7 @@ The snapshot below is refreshed by an automated workflow, but it may be out of d
 ### In progress
 
 - [#69 Triage agent feedback regularly](https://github.com/pablonete/parauta/issues/69) — In review
+- [#170 Backlog means not approved: issue workflow reference, request flow and owner pings](https://github.com/pablonete/parauta/issues/170) — In review
 
 ### Blocked or awaiting owner action
 
@@ -33,17 +34,15 @@ The snapshot below is refreshed by an automated workflow, but it may be out of d
 - [#17 Register the GitHub App](https://github.com/pablonete/parauta/issues/17) — Awaiting owner
 - [#19 Protect \`main\` with a ruleset](https://github.com/pablonete/parauta/issues/19) — Awaiting owner
 - [#59 Summarize comments in the history panel](https://github.com/pablonete/parauta/issues/59) — Blocked
-- [#63 Draw on a video frame](https://github.com/pablonete/parauta/issues/63) — Blocked
-- [#65 First integration plugin for an external media workflow](https://github.com/pablonete/parauta/issues/65) — Blocked
 - [#68 Sign in with the GitHub App](https://github.com/pablonete/parauta/issues/68) — Blocked
 
 ### Recently deployed
 
+- [220f727](https://github.com/pablonete/parauta/commit/220f727cf2808baf2cdab04b2b2555031bd81dad) — 2026-12-24
 - [823ea11](https://github.com/pablonete/parauta/commit/823ea11435e5222901f4e854ca616008d69781fa) — 2026-12-24
 - [736a6e8](https://github.com/pablonete/parauta/commit/736a6e8febc233e524479f55f185df5233c51014) — 2026-12-24
 - [c8fe2da](https://github.com/pablonete/parauta/commit/c8fe2da808cc6a3116356a9aad0f9a91d21063e7) — 2026-12-24
 - [cbcdfdc](https://github.com/pablonete/parauta/commit/cbcdfdcc5c0a03e95883ef471039c1e96d7534dd) — 2026-12-24
-- [8d26203](https://github.com/pablonete/parauta/commit/8d2620351994965f7173aac0a1c9d56c939622d8) — 2026-12-24
 <!-- factory-status:end -->
 
 ## How the project is built
