@@ -41,11 +41,11 @@ The snapshot below is refreshed by an automated workflow, but it may be out of d
 
 ### Recently deployed
 
+- [63a39f5](https://github.com/pablonete/parauta/commit/63a39f5ec4a8af61b24579f7f387d624e566c237) — 2027-01-01
 - [1a848fc](https://github.com/pablonete/parauta/commit/1a848fc04dacd890c03df6e395acdbae1ee859c9) — 2027-01-01
 - [a4a6167](https://github.com/pablonete/parauta/commit/a4a6167645f45178c2b7c19d597b0e060c1a7112) — 2027-01-01
 - [d54223d](https://github.com/pablonete/parauta/commit/d54223d0f91ae11d59ce6608e8926ba8fac9ccf2) — 2027-01-01
 - [799e0f6](https://github.com/pablonete/parauta/commit/799e0f66bf23548d0c6bce61cf3916c8fc33dc1e) — 2027-01-01
-- [1906bb9](https://github.com/pablonete/parauta/commit/1906bb9e35e68060b1db783b39ec2bf9798e9c87) — 2027-01-01
 <!-- factory-status:end -->
 
 ## How the project is built
