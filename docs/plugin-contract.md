@@ -24,6 +24,10 @@ Today, bodies are shown as plain text, so markers are visible in the comment his
 
 The plugin creates comment content; the host posts it through the existing reply flow, preserving normal authentication, preview, retries, and reply-back behavior. Plugins do not write to a separate store or attach files themselves. Referenced media must remain linked by URL rather than uploaded by the plugin. Images the host makes (drawings, pasted screenshots, selection screenshots) are still attached to the same reply under the host's rules.
 
+## Embedded app plugin
+
+The `app` plugin (`parauta-plugin-app`) turns a line holding only an `https` link (no credentials, at most three per body) into an iframe. The frame is sandboxed without `allow-same-origin`, sends no referrer, and is created only from a parsed URL, never from issue HTML. Sites that forbid framing show the browser's blocked page; the new-tab link remains. Only the host's own page content is exported, so the framed app is not captured.
+
 ## Export limitation
 
 The host's PNG export for drawings and selection screenshots paints only text and the pasted image. Plugin graphics, embedded frames and video are not included, which affects plugins that rely on them (#61, #64).

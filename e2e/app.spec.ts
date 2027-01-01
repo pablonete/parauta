@@ -1027,3 +1027,34 @@ test('comments at a time position of a linked video and exports text where it is
   })
   expect(Math.abs(exported - offset)).toBeLessThan(2)
 })
+
+test('embeds a linked app in a sandboxed frame and comments on it', async ({ page }) => {
+  await page.route('**/api/notebooks', (route) =>
+    route.fulfill({ json: [{ id: 'demo/apps', name: 'Apps', description: 'App notes.', topics: ['parauta-plugin-app'], issueCount: 1 }] }),
+  )
+  await page.route('**/api/recent-issues', (route) => route.fulfill({ json: [] }))
+  await page.route('**/api/notebooks/demo/apps/issues', (route) =>
+    route.fulfill({
+      json: [{ number: 1, title: 'Check the app', state: 'open', labels: [], assignee: null, updatedAt: '2026-05-01T09:00:00Z', body: 'Please try it.\n\nhttps://example.com/app\n\nThanks.' }],
+    }),
+  )
+  await page.route('**/api/notebooks/demo/apps/issues/1/comments', (route) => route.fulfill({ json: [] }))
+  await page.route('https://example.com/app', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<h1 id="hello">Hello app</h1>' }),
+  )
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Apps', exact: true }).click()
+  await page.getByRole('button', { name: 'Check the app' }).click()
+  const frame = page.locator('iframe.app-frame')
+  await expect(frame).toHaveAttribute('sandbox', 'allow-scripts allow-forms allow-popups')
+  await expect(page.frameLocator('iframe.app-frame').locator('#hello')).toHaveText('Hello app')
+  await expect(page.locator('.page-body')).toContainText('Please try it.')
+  const box = (await frame.boundingBox())!
+  expect(box.width).toBeLessThanOrEqual(page.viewportSize()!.width)
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
+  expect(overflow).toBe(false)
+  const button = page.getByRole('button', { name: 'Comment on this app' })
+  expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  await button.click()
+  await expect(page.getByRole('textbox', { name: 'Reply' })).toHaveValue('Re https://example.com/app: ')
+})
