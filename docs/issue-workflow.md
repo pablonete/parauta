@@ -8,7 +8,7 @@
 | Backlog | owner | Waiting for owner feedback | Nothing. |
 | Todo | nobody, no open blockers | Approved and ready | Implement it in one PR. |
 | Todo | nobody, open blockers | Approved, waiting | Nothing until unblocked. |
-| Todo / Backlog | someone else | That person's manual work | Nothing. |
+| Todo / Backlog | someone | That person's manual work | Nothing. |
 | In progress / In review | - | Being worked on | Only the agent working on it. |
 | Has sub-issues | - | Epic or design | Never implement it directly. |
 | Done / Not planned / Duplicate | - | Closed | Nothing. |

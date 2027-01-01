@@ -8,10 +8,6 @@ on:
 permissions:
   issues: write
 
-concurrency:
-  group: move-unblocked-issues
-  cancel-in-progress: false
-
 jobs:
   notify-owner:
     runs-on: ubuntu-latest
@@ -57,7 +53,7 @@ jobs:
                   (candidate) => candidate.login.toLowerCase() === owner.toLowerCase()
                 )
               ) {
-                const marker = "<!-- owner-assigned -->";
+                const marker = `<!-- owner-assigned-at: ${issue.updated_at} -->`;
                 await commentOnce(
                   issue.number,
                   marker,
