@@ -195,6 +195,7 @@ it('pastes an image as the drawing background and offers it for reply export', a
     [],
     [],
     { width: expect.any(Number), height: expect.any(Number) },
+    [],
   ])
 })
 
@@ -256,4 +257,13 @@ it('exports a pasted image at the size fixed when it was pasted', async () => {
   rect.mockReturnValue({ width: 900, height: 50, left: 0, top: 0, right: 900, bottom: 50, x: 0, y: 0, toJSON: () => ({}) })
   await (onExportChange.mock.lastCall![0] as { exportPng: () => Promise<string[]> }).exportPng()
   expect(vi.mocked(exportDrawingPng).mock.lastCall![3]).toEqual({ width: 400, height: 200 })
+})
+
+it('pauses a playing video when drawing starts, so the marks stay on one frame', async () => {
+  const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+  render(<ThemeProvider><PageDrawing><video /></PageDrawing></ThemeProvider>)
+  expect(pause).not.toHaveBeenCalled()
+  await userEvent.click(screen.getByRole('button', { name: 'Add numbered comment' }))
+  expect(pause).toHaveBeenCalledTimes(1)
+  pause.mockRestore()
 })

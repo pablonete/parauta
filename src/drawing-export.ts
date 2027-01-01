@@ -103,6 +103,48 @@ function paintText(context: CanvasRenderingContext2D, page: HTMLElement, origin:
   }
 }
 
+// The frame a video showed when it was marked. `canvas` is null when the frame was not
+// available, or the browser refuses to expose it (no CORS) and would taint the export.
+export type VideoFrame = { time: number; canvas: HTMLCanvasElement | null }
+
+export function captureVideoFrames(page: HTMLElement): VideoFrame[] {
+  return Array.from(page.querySelectorAll('video'), (video) => {
+    const frame: VideoFrame = { time: video.currentTime, canvas: null }
+    if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) return frame
+    try {
+      const canvas = document.createElement('canvas')
+      canvas.width = video.videoWidth
+      canvas.height = video.videoHeight
+      const context = canvas.getContext('2d')!
+      context.drawImage(video, 0, 0)
+      context.getImageData(0, 0, 1, 1)
+      frame.canvas = canvas
+    } catch {
+      // Tainted: keep the black player.
+    }
+    return frame
+  })
+}
+
+// Paints each player's box and its captured frame, fitted like the video element does.
+function paintVideos(context: CanvasRenderingContext2D, copy: HTMLElement, frames: VideoFrame[]) {
+  const origin = copy.getBoundingClientRect()
+  copy.querySelectorAll('video').forEach((shell, index) => {
+    const rect = shell.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return
+    const left = rect.left - origin.left
+    const top = rect.top - origin.top
+    context.fillStyle = '#000000'
+    context.fillRect(left, top, rect.width, rect.height)
+    const frame = frames[index]?.canvas
+    if (!frame) return
+    const fit = Math.min(rect.width / frame.width, rect.height / frame.height)
+    const width = frame.width * fit
+    const height = frame.height * fit
+    context.drawImage(frame, left + (rect.width - width) / 2, top + (rect.height - height) / 2, width, height)
+  })
+}
+
 // Lays the page out at `width` in an off-screen copy, so text is where it was
 // when the strokes were drawn even if the screen was rotated or resized since.
 async function renderLayout(
@@ -112,6 +154,7 @@ async function renderLayout(
   strokes: Stroke[],
   pins: Pin[],
   maxBytes: number,
+  frames: VideoFrame[],
   region?: TextRegion,
 ): Promise<string> {
   const host = document.createElement('div')
@@ -158,6 +201,7 @@ async function renderLayout(
         context.drawImage(image, rect.left - origin.left, rect.top - origin.top, rect.width, rect.height)
       }
     } else {
+      paintVideos(context, copy, frames)
       paintText(
         context,
         copy,
@@ -228,7 +272,7 @@ export function exportTextSelectionPng(page: HTMLElement, range: Range): Promise
   const right = Math.min(pageRect.width, bounds.right - pageRect.left + padding)
   const bottom = Math.min(pageRect.height, bounds.bottom - pageRect.top + padding, y + MAX_REGION_HEIGHT)
   if (right <= x || bottom <= y) throw new Error('Could not capture the selected text.')
-  return renderLayout(page, pageRect.width, pageRect.height, [], [], MAX_PNG_BYTES, {
+  return renderLayout(page, pageRect.width, pageRect.height, [], [], MAX_PNG_BYTES, captureVideoFrames(page), {
     x,
     y,
     width: right - x,
@@ -264,6 +308,7 @@ export async function exportDrawingPng(
   strokes: Stroke[],
   pins: Pin[] = [],
   pastedImageSize: { width: number; height: number } | null = null,
+  frames: VideoFrame[] = [],
 ): Promise<string[]> {
   const layouts = new Map<string, { width: number; height: number; strokes: Stroke[]; pins: Pin[] }>()
   const layoutFor = ({ width, height }: { width: number; height: number }) => {
@@ -281,7 +326,7 @@ export async function exportDrawingPng(
   const images: string[] = []
   for (const group of layouts.values()) {
     if (group.width <= 0 || group.height <= 0) throw new Error('Could not export the drawing.')
-    images.push(await renderLayout(page, group.width, group.height, group.strokes, group.pins, Math.min(MAX_PNG_BYTES, Math.floor(MAX_TOTAL_PNG_BYTES / layouts.size))))
+    images.push(await renderLayout(page, group.width, group.height, group.strokes, group.pins, Math.min(MAX_PNG_BYTES, Math.floor(MAX_TOTAL_PNG_BYTES / layouts.size)), frames))
   }
   return images
 }

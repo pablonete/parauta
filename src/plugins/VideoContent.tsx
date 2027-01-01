@@ -6,7 +6,20 @@ function VideoBlock({ url, onComment }: { url: string; onComment?: (text: string
   const video = useRef<HTMLVideoElement>(null)
   return (
     <figure className="video-figure">
-      <video ref={video} className="video-player" controls preload="metadata" playsInline src={url}>
+      <video ref={video} className="video-player" controls
+        preload="metadata"
+        playsInline
+        // Lets the drawing export read the frame; hosts without CORS are retried without it.
+        crossOrigin="anonymous"
+        onError={(event) => {
+          // Only a failed first load is retried; a later error is not a CORS problem.
+          if (event.currentTarget.crossOrigin && event.currentTarget.readyState === 0) {
+            event.currentTarget.removeAttribute('crossorigin')
+            event.currentTarget.load()
+          }
+        }}
+        src={url}
+      >
         <a href={url} rel="noopener noreferrer" target="_blank">Open video</a>
       </video>
       {onComment && (

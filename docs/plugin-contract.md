@@ -30,7 +30,7 @@ The `app` plugin (`parauta-plugin-app`) turns a line holding only an `https` lin
 
 ## Export limitation
 
-The host's PNG export for drawings and selection screenshots paints only text and the pasted image. Plugin graphics, embedded frames and video are not included, which affects plugins that rely on them (#61, #64).
+The host's PNG export for drawings and selection screenshots paints text, the pasted image and the frame of `video` elements that was showing when the first mark was placed (the current frame for selection screenshots) (only when the video is CORS-readable; otherwise a black box). Plugin graphics and embedded frames are not included, which affects plugins that rely on them (#61, #64).
 
 ## Compatibility
 
