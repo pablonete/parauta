@@ -119,7 +119,7 @@ async function renderLayout(
   const copy = page.cloneNode(true) as HTMLElement
   copy.querySelectorAll('.drawing-pin').forEach((element) => element.remove())
   // The copy only measures layout; it must not download media again.
-  copy.querySelectorAll('video').forEach((element) => element.removeAttribute('src'))
+  copy.querySelectorAll('video, iframe').forEach((element) => element.removeAttribute('src'))
   copy.querySelectorAll('svg, [id]').forEach((element) => element.removeAttribute('id'))
   host.append(copy)
   page.parentElement!.append(host)

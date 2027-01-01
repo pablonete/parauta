@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import DiagramContent from './DiagramContent'
 import { parseDiagramBody } from './parse-diagram-body'
 import { formatTimestamp, parseVideoBody } from './parse-video-body'
+import AppContent from './AppContent'
+import { parseAppBody } from './parse-app-body'
 import VideoContent from './VideoContent'
 import { selectPlugin } from './registry'
 
@@ -119,5 +121,38 @@ describe('VideoContent', () => {
     video.currentTime = 5
     fireEvent.click(screen.getByRole('button', { name: 'Comment at current time' }))
     expect(onReplyText).toHaveBeenCalledWith('0:05 ')
+  })
+})
+
+describe('parseAppBody', () => {
+  it('turns lines holding only an https link into apps', () => {
+    expect(parseAppBody('Try:\nhttps://example.com/app?x=1\nafter')).toEqual([
+      { kind: 'text', text: 'Try:' },
+      { kind: 'app', url: 'https://example.com/app?x=1' },
+      { kind: 'text', text: 'after' },
+    ])
+  })
+
+  it('keeps unsafe and inline links as text', () => {
+    for (const line of ['http://example.com/', 'javascript:alert(1)', 'data:text/html,<b>x</b>', 'see https://example.com/', 'https://user:pw@example.com/', 'https://example.com/"onload=x']) {
+      expect(parseAppBody(line)).toEqual([{ kind: 'text', text: line }])
+    }
+  })
+})
+
+describe('AppContent', () => {
+  afterEach(cleanup)
+
+  it('embeds the app in a sandboxed frame without same-origin access', () => {
+    const onReplyText = vi.fn()
+    const { container } = render(<AppContent text={'<b>hi</b>\nhttps://example.com/app'} onReplyText={onReplyText} />)
+    const frame = container.querySelector('iframe')!
+    expect(frame.getAttribute('src')).toBe('https://example.com/app')
+    const sandbox = frame.getAttribute('sandbox')!
+    expect(sandbox).not.toContain('allow-same-origin')
+    expect(sandbox).not.toContain('allow-top-navigation')
+    expect(container.querySelector('b')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Comment on this app' }))
+    expect(onReplyText).toHaveBeenCalledWith('Re https://example.com/app: ')
   })
 })

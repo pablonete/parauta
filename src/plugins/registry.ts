@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react'
+import AppContent from './AppContent'
 import DiagramContent from './DiagramContent'
 import VideoContent from './VideoContent'
 
@@ -17,6 +18,7 @@ export interface PagePlugin {
 const PLUGINS: PagePlugin[] = [
   { id: 'diagram', Content: DiagramContent },
   { id: 'video', Content: VideoContent },
+  { id: 'app', Content: AppContent },
 ]
 
 const TOPIC_PREFIX = 'parauta-plugin-'
